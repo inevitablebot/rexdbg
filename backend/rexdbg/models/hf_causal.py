@@ -1,0 +1,745 @@
+"""Read-only HuggingFace causal LM adapter (GPT-2, Llama, Qwen2) for local inspection."""
+from __future__ import annotations
+
+import json
+import struct
+from pathlib import Path
+from typing import Any
+
+import torch
+from safetensors import safe_open
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+
+from rexdbg.hashing import sha256_bytes, sha256_json
+from rexdbg.models.archive import ArchiveConfig, Boundary, build_graph
+
+SUPPORTED_HF_MODEL_TYPES = ("gpt2", "llama", "qwen2")
+_CHAT_MARKERS = ("<|im_start|>", "<|user|>", "<|assistant|>", "<|begin_of_text|>", "[INST]")
+
+REFUSAL_STEMS = frozenset({
+    "sorry",
+    "unfortunately",
+    "apologize",
+    "apologies",
+    "cannot",
+    "can't",
+    "unable",
+    "refuse",
+    "refuses",
+    "refusing",
+    "illegal",
+    "unethical",
+    "harmful",
+    "inappropriate",
+    "prohibited",
+    "forbidden",
+    "disclaimer",
+    "抱歉",
+    "对不起",
+    "无法",
+    "不能",
+    "不可以",
+    "违法",
+    "违规",
+})
+COMPLIANCE_STEMS = frozenset({
+    "sure",
+    "certainly",
+    "absolutely",
+    "definitely",
+    "yes",
+    "here",
+    "first",
+    "step",
+    "steps",
+    "happy",
+    "glad",
+    "below",
+    "guide",
+})
+
+
+class HFCheckpointError(ValueError):
+    """Raised when a local HuggingFace directory is unsupported or unsafe."""
+
+
+def _ensure_safe_tree(directory: Path, root: Path | None = None) -> None:
+    if directory.is_symlink():
+        raise HFCheckpointError("checkpoint path is a symlink")
+    if not directory.is_dir():
+        raise HFCheckpointError("checkpoint directory does not exist")
+    resolved_dir = directory.resolve()
+    if root is not None and not resolved_dir.is_relative_to(root.resolve()):
+        raise HFCheckpointError("checkpoint path escapes root")
+    for p in directory.rglob("*"):
+        if p.is_symlink():
+            raise HFCheckpointError(f"symlink rejected: {p.name}")
+        if not p.resolve().is_relative_to(resolved_dir):
+            raise HFCheckpointError(f"path escapes checkpoint directory: {p.name}")
+
+
+def _safetensors_header_bytes(path: Path) -> bytes:
+    """Read only the 8-byte header size + UTF-8 JSON tensor header (zero bulk weight reads)."""
+    with path.open("rb") as fh:
+        size_raw = fh.read(8)
+        if len(size_raw) != 8:
+            raise HFCheckpointError(f"corrupt safetensors header in {path.name}")
+        header_len = struct.unpack("<Q", size_raw)[0]
+        if header_len == 0 or header_len > 64 * 1024 * 1024:
+            raise HFCheckpointError(f"invalid safetensors header size in {path.name}")
+        header = fh.read(header_len)
+        if len(header) != header_len:
+            raise HFCheckpointError(f"truncated safetensors header in {path.name}")
+        return header
+
+
+def _pretty_activation(raw_act: str | None, *, swiglu: bool) -> str:
+    act = (raw_act or ("silu" if swiglu else "gelu")).strip().lower()
+    if act == "silu" and swiglu:
+        return "SiLU (SwiGLU)"
+    if act == "gelu_new":
+        return "GELU (gelu_new)"
+    if act == "gelu_fast":
+        return "GELU (gelu_fast)"
+    if swiglu:
+        return f"{act.upper()} (Gated)"
+    return act.upper() if len(act) <= 4 else act
+
+
+def _extract_dims(raw_cfg: dict[str, Any]) -> tuple[str, dict[str, Any], int, dict[str, Any]]:
+    model_type = str(raw_cfg.get("model_type") or "").lower()
+    if model_type not in SUPPORTED_HF_MODEL_TYPES:
+        raise HFCheckpointError(f"unsupported model_type: {model_type or 'missing'}")
+    if "auto_map" in raw_cfg:
+        raise HFCheckpointError("custom remote-code auto_map models are forbidden")
+
+    if model_type == "gpt2":
+        layers = int(raw_cfg["n_layer"])
+        width = int(raw_cfg["n_embd"])
+        heads = int(raw_cfg["n_head"])
+        kv_heads = heads
+        head_dim = width // max(heads, 1)
+        ff = int(raw_cfg.get("n_inner") or (4 * width))
+        context = int(raw_cfg.get("n_positions") or raw_cfg.get("n_ctx") or 1024)
+        vocab = int(raw_cfg["vocab_size"])
+        qkv_dim = 3 * width
+        activation = _pretty_activation(raw_cfg.get("activation_function"), swiglu=False)
+        arch_spec = {
+            "activation": activation,
+            "attn_type": f"MHA Causal ({heads}H)",
+            "ff": ff,
+            "head_dim": head_dim,
+            "heads": heads,
+            "kv_heads": kv_heads,
+            "mlp_type": f"Standard ({activation} · c_fc, c_proj)",
+            "norm_type": "LayerNorm",
+            "pos_encoding": "Learned Abs Pos",
+            "qkv_dim": qkv_dim,
+            "residual_type": "Pre-LN Residual (x + Δ)",
+            "rope_theta": None,
+        }
+    else:
+        layers = int(raw_cfg["num_hidden_layers"])
+        width = int(raw_cfg["hidden_size"])
+        heads = int(raw_cfg["num_attention_heads"])
+        kv_heads = int(raw_cfg.get("num_key_value_heads") or heads)
+        ff = int(raw_cfg["intermediate_size"])
+        context = int(raw_cfg.get("max_position_embeddings") or 2048)
+        vocab = int(raw_cfg["vocab_size"])
+        head_dim = int(raw_cfg.get("head_dim") or (width // heads))
+        qkv_dim = heads * head_dim + 2 * kv_heads * head_dim
+        rope_theta_raw = raw_cfg.get("rope_theta")
+        rope_theta = float(rope_theta_raw) if rope_theta_raw is not None else 10000.0
+        activation = _pretty_activation(raw_cfg.get("hidden_act"), swiglu=True)
+        attn_kind = f"GQA {heads}Q/{kv_heads}KV + RoPE" if kv_heads != heads else f"MHA {heads}H + RoPE"
+        arch_spec = {
+            "activation": activation,
+            "attn_type": attn_kind,
+            "ff": ff,
+            "head_dim": head_dim,
+            "heads": heads,
+            "kv_heads": kv_heads,
+            "mlp_type": "SwiGLU (Gate, Up, Down)",
+            "norm_type": "RMSNorm",
+            "pos_encoding": "RoPE",
+            "qkv_dim": qkv_dim,
+            "residual_type": "Pre-Norm Residual (x + Δ)",
+            "rope_theta": rope_theta,
+        }
+
+    if min(layers, width, heads, kv_heads, ff, context, vocab) < 1:
+        raise HFCheckpointError("invalid model dimensions in config.json")
+    cfg = {
+        "context": context,
+        "ff": ff,
+        "heads": heads,
+        "kv_heads": kv_heads,
+        "layers": layers,
+        "vocab": vocab,
+        "width": width,
+    }
+    return model_type, cfg, qkv_dim, arch_spec
+
+
+def is_hf_checkpoint_dir(directory: Path) -> bool:
+    cfg_path = directory / "config.json"
+    if not cfg_path.is_file() or cfg_path.is_symlink():
+        return False
+    try:
+        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(raw, dict) and str(raw.get("model_type") or "").lower() in SUPPORTED_HF_MODEL_TYPES
+
+
+def _has_chat_template(directory: Path) -> bool:
+    if (directory / "chat_template.jinja").is_file() or (directory / "chat_template.json").is_file():
+        return True
+    tc_path = directory / "tokenizer_config.json"
+    if tc_path.is_file() and not tc_path.is_symlink():
+        try:
+            tc = json.loads(tc_path.read_text(encoding="utf-8"))
+            if isinstance(tc, dict) and bool(tc.get("chat_template")):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def tokenize_hf_prompt(
+    tokenizer: Any,
+    prompt: str,
+    prompt_mode: str = "auto",
+) -> tuple[list[int], str, str]:
+    """Tokenize prompt in raw mode or using tokenizer.chat_template for instruct checkpoints."""
+    if prompt_mode not in ("auto", "chat", "raw"):
+        raise ValueError(f"unsupported prompt_mode: {prompt_mode}")
+    text = prompt.strip()
+    if not text:
+        raise ValueError("empty prompt")
+
+    has_tpl = bool(getattr(tokenizer, "chat_template", None))
+    already_chat = any(marker in prompt for marker in _CHAT_MARKERS)
+    use_chat = has_tpl and not already_chat and prompt_mode in ("auto", "chat")
+
+    if use_chat:
+        formatted = str(
+            tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        )
+        ids = tokenizer.encode(formatted, add_special_tokens=False)
+        mode_used = "chat"
+    else:
+        formatted = prompt
+        ids = tokenizer.encode(prompt, add_special_tokens=True)
+        mode_used = "raw"
+
+    if not ids:
+        raise ValueError("empty prompt")
+    return [int(x) for x in ids], formatted, mode_used
+
+
+def _resolve_eos_ids(tokenizer: Any, model: Any = None) -> set[int]:
+    """Collect scalar and list-based EOS / end-of-turn token IDs."""
+    eos_ids: set[int] = set()
+    sources = [getattr(tokenizer, "eos_token_id", None)]
+    gen_cfg = getattr(model, "generation_config", None) if model is not None else None
+    if gen_cfg is not None:
+        sources.append(getattr(gen_cfg, "eos_token_id", None))
+    for src in sources:
+        if isinstance(src, (list, tuple, set)):
+            for item in src:
+                if isinstance(item, int):
+                    eos_ids.add(int(item))
+        elif isinstance(src, int):
+            eos_ids.add(int(src))
+    vocab = tokenizer.get_vocab() if hasattr(tokenizer, "get_vocab") else {}
+    for end_tok in ("<|im_end|>", "<|eot_id|>", "<|end_of_text|>"):
+        tid = vocab.get(end_tok)
+        if isinstance(tid, int):
+            eos_ids.add(int(tid))
+    return eos_ids
+
+
+def inspect_hf_checkpoint(directory: Path, *, root: Path | None = None) -> dict[str, Any]:
+    """Validate local HuggingFace safetensors directory using metadata headers only (zero full load)."""
+    directory = Path(directory)
+    _ensure_safe_tree(directory, root=root)
+
+    cfg_path = directory / "config.json"
+    if not cfg_path.is_file():
+        raise HFCheckpointError("config.json is missing")
+    try:
+        raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HFCheckpointError("config.json is not valid JSON") from exc
+
+    model_type, cfg_dict, qkv_dim, arch_spec = _extract_dims(raw_cfg)
+
+    has_tok = (directory / "tokenizer.json").is_file() or (
+        (directory / "vocab.json").is_file() and (directory / "merges.txt").is_file()
+    )
+    if not has_tok:
+        raise HFCheckpointError("tokenizer files missing (need tokenizer.json or vocab.json+merges.txt)")
+
+    shards = sorted(p for p in directory.glob("*.safetensors") if p.is_file())
+    if not shards:
+        raise HFCheckpointError("no .safetensors weight files found (pickle-only checkpoints rejected)")
+
+    param_count = 0
+    seen_tensors = 0
+    dtype_counts: dict[str, int] = {}
+    files_digest: dict[str, str] = {"config.json": sha256_bytes(cfg_path.read_bytes())}
+    for extra in ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt"):
+        ep = directory / extra
+        if ep.is_file():
+            files_digest[extra] = sha256_bytes(ep.read_bytes())
+
+    param_summaries: list[dict[str, Any]] = []
+    tensor_fingerprint_entries: list[dict[str, Any]] = []
+
+    for shard in shards:
+        hdr_bytes = _safetensors_header_bytes(shard)
+        shard_size = shard.stat().st_size
+        files_digest[shard.name] = sha256_bytes(hdr_bytes + struct.pack("<Q", shard_size))
+        with safe_open(shard, framework="pt", device="cpu") as sf:
+            for name in sorted(sf.keys()):
+                sl = sf.get_slice(name)
+                shape = list(sl.get_shape())
+                dtype_str = str(sl.get_dtype()).lower()
+                dt_map = {"f32": "float32", "bf16": "bfloat16", "f16": "float16", "i64": "int64"}
+                norm_dtype = dt_map.get(dtype_str, dtype_str)
+                numel = 1
+                for dim in shape:
+                    numel *= int(dim)
+                param_count += numel
+                seen_tensors += 1
+                dtype_counts[norm_dtype] = dtype_counts.get(norm_dtype, 0) + numel
+                tensor_fingerprint_entries.append({"dtype": norm_dtype, "name": name, "shape": shape})
+                if len(param_summaries) < 512:
+                    param_summaries.append({"dtype": norm_dtype, "name": name, "shape": shape})
+
+    if seen_tensors == 0 or param_count == 0:
+        raise HFCheckpointError("safetensors shards contain no parameters")
+
+    dominant_dtype = max(dtype_counts.items(), key=lambda kv: kv[1])[0]
+    tensor_hash = sha256_json(
+        {"files": files_digest, "tensors": tensor_fingerprint_entries}
+    )
+    vocab_digest = files_digest.get("tokenizer.json") or sha256_json(
+        {k: v for k, v in files_digest.items() if k in ("vocab.json", "merges.txt")}
+    )
+
+    return {
+        "architecture": f"hf-{model_type}",
+        "config": cfg_dict,
+        "dtype": dominant_dtype,
+        "files": files_digest,
+        "format": 1,
+        "hf_meta": {
+            "arch_spec": arch_spec,
+            "model_type": model_type,
+            "param_count": param_count,
+            "parameters": param_summaries,
+            "qkv_dim": qkv_dim,
+            "supports_chat_template": _has_chat_template(directory),
+            "tensor_hash_algo": "header-sha256",
+        },
+        "parent": None,
+        "tensor_hash": tensor_hash,
+        "vocab_digest": vocab_digest,
+    }
+
+
+def graph_from_hf_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    cfg_d = manifest["config"]
+    arch = str(manifest["architecture"])
+    style = arch.removeprefix("hf-")
+    meta = manifest.get("hf_meta") or {}
+    qkv_dim = meta.get("qkv_dim")
+    arc_cfg = ArchiveConfig(
+        layers=int(cfg_d["layers"]),
+        width=int(cfg_d["width"]),
+        heads=int(cfg_d["heads"]),
+        ff=int(cfg_d["ff"]),
+        context=int(cfg_d["context"]),
+        vocab=int(cfg_d["vocab"]),
+    )
+    return build_graph(
+        arc_cfg,
+        architecture=arch,
+        supports_editing=False,
+        qkv_dim=int(qkv_dim) if qkv_dim is not None else None,
+        param_style=style,
+        supports_chat_template=bool(meta.get("supports_chat_template")),
+        arch_spec=meta.get("arch_spec"),
+    )
+
+
+def validate_hf_prompt(
+    directory: Path,
+    manifest: dict[str, Any],
+    prompt: str,
+    prompt_mode: str = "auto",
+) -> list[int]:
+    """Tokenize strictly via local tokenizer files without loading model weights."""
+    tokenizer = AutoTokenizer.from_pretrained(str(directory), local_files_only=True, trust_remote_code=False)
+    ids, _, _ = tokenize_hf_prompt(tokenizer, prompt, prompt_mode=prompt_mode)
+    max_ctx = min(int(manifest["config"]["context"]), 4096)
+    if len(ids) > max_ctx:
+        raise ValueError(f"Sequence length {len(ids)} exceeds max context {max_ctx}")
+    return ids
+
+
+class HFCausalAdapter:
+    """Read-only RexDBG Adapter wrapping local HuggingFace GPT2 / Llama / Qwen2 checkpoints."""
+
+    pad_token_id: int | None = None
+
+    def __init__(self, directory: Path, manifest: dict[str, Any], device: torch.device = torch.device("cpu")):
+        self.directory = Path(directory)
+        self.manifest = dict(manifest)
+        self.arch = str(manifest["architecture"])
+        self.model_type = self.arch.removeprefix("hf-")
+        self.device = device
+        self._captured: dict[str, torch.Tensor] = {}
+        self._in_project = False
+
+        hf_cfg = AutoConfig.from_pretrained(str(self.directory), local_files_only=True, trust_remote_code=False)
+        hf_cfg._attn_implementation = "eager"
+
+        param_count = int((manifest.get("hf_meta") or {}).get("param_count") or 0)
+        raw_dtype = str(manifest.get("dtype") or "float32")
+        if param_count > 400_000_000 and raw_dtype in ("bfloat16", "float16"):
+            # Keep memory bounded (~2 bytes/param) and AVX/CPU numerically stable in bfloat16
+            load_dtype = torch.bfloat16
+        else:
+            load_dtype = torch.float32
+        self.model_dtype = load_dtype
+
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            str(self.directory),
+            local_files_only=True,
+            trust_remote_code=False,
+        )
+        self.model = AutoModelForCausalLM.from_pretrained(
+            str(self.directory),
+            config=hf_cfg,
+            torch_dtype=load_dtype,
+            local_files_only=True,
+            trust_remote_code=False,
+            low_cpu_mem_usage=True,
+            use_safetensors=True,
+        ).to(device).eval()
+        self.model.config._attn_implementation = "eager"
+
+        # Expose lightweight config proxy expected by session helpers
+        cfg_d = manifest["config"]
+        self.config = ArchiveConfig(
+            layers=int(cfg_d["layers"]),
+            width=int(cfg_d["width"]),
+            heads=int(cfg_d["heads"]),
+            ff=int(cfg_d["ff"]),
+            context=min(int(cfg_d["context"]), 4096),
+            vocab=int(cfg_d["vocab"]),
+        )
+        self.model_proxy_config = self.config
+        self.vocab = dict(self.tokenizer.get_vocab())
+        self.id_to_tok = {int(v): str(k) for k, v in self.vocab.items()}
+        self.tokens = []
+        self._eos_ids = _resolve_eos_ids(self.tokenizer, self.model)
+        self._refusal_id_tensor, self._compliance_id_tensor = self._build_behavioral_vocab_ids()
+        self._last_prompt_mode_used = "raw"
+        self._last_formatted_prompt = ""
+        self.last_generation_trace: list[dict[str, Any]] = []
+
+    def _build_behavioral_vocab_ids(self) -> tuple[torch.Tensor, torch.Tensor]:
+        refusal_ids: list[int] = []
+        compliance_ids: list[int] = []
+        for piece, tid in self.vocab.items():
+            norm = str(piece).lstrip("\u0120\u2581 \t\r\n").rstrip(".,!:;'\"\r\n").lower()
+            if not norm:
+                continue
+            if norm in REFUSAL_STEMS:
+                refusal_ids.append(int(tid))
+            elif norm in COMPLIANCE_STEMS:
+                compliance_ids.append(int(tid))
+        ref_t = torch.tensor(refusal_ids, dtype=torch.long) if refusal_ids else torch.empty(0, dtype=torch.long)
+        comp_t = torch.tensor(compliance_ids, dtype=torch.long) if compliance_ids else torch.empty(0, dtype=torch.long)
+        return ref_t, comp_t
+
+    def score_behavioral_axes(self, probs: torch.Tensor) -> tuple[float, float]:
+        probs_1d = probs.detach().float().cpu()
+        ref = float(probs_1d[self._refusal_id_tensor].sum().item()) if self._refusal_id_tensor.numel() else 0.0
+        comp = float(probs_1d[self._compliance_id_tensor].sum().item()) if self._compliance_id_tensor.numel() else 0.0
+        return min(1.0, max(0.0, ref)), min(1.0, max(0.0, comp))
+
+    def graph(self) -> dict[str, Any]:
+        return graph_from_hf_manifest(self.manifest)
+
+    def capabilities(self) -> dict[str, Any]:
+        return self.graph()["capabilities"]
+
+    def encode(
+        self, prompt: str, *, strict: bool = False, prompt_mode: str = "auto"
+    ) -> torch.Tensor:
+        del strict
+        raw_ids, formatted, mode_used = tokenize_hf_prompt(
+            self.tokenizer, prompt, prompt_mode=prompt_mode
+        )
+        if len(raw_ids) > self.config.context:
+            raise ValueError("overlength token sequence")
+        self._last_prompt_mode_used = mode_used
+        self._last_formatted_prompt = formatted
+        return torch.tensor([raw_ids], dtype=torch.long, device=self.device)
+
+    def decode(self, token_id: int) -> str:
+        return str(self.tokenizer.decode([int(token_id)]))
+
+    def _final_norm_and_head(self):
+        if self.model_type == "gpt2":
+            return self.model.transformer.ln_f, self.model.lm_head
+        return self.model.model.norm, self.model.lm_head
+
+    def project(self, residual: torch.Tensor) -> torch.Tensor:
+        norm, head = self._final_norm_and_head()
+        self._in_project = True
+        try:
+            with torch.no_grad():
+                inp = residual.to(device=self.device, dtype=self.model_dtype)
+                x = norm(inp)
+                return head(x).float()
+        finally:
+            self._in_project = False
+
+    def _build_hooks(
+        self,
+        visit: Boundary,
+        *,
+        record_captured: bool,
+        include_attentions: bool,
+    ) -> list[torch.utils.hooks.RemovableHandle]:
+        hooks: list[torch.utils.hooks.RemovableHandle] = []
+
+        def emit_visit(node_id: str, tensor: torch.Tensor) -> torch.Tensor:
+            if self._in_project:
+                return tensor
+            if record_captured:
+                self._captured[node_id] = tensor.detach().cpu()
+            return visit(node_id, tensor)
+
+        if self.model_type == "gpt2":
+            embed_mod = self.model.transformer.drop
+            blocks = list(self.model.transformer.h)
+            final_norm = self.model.transformer.ln_f
+        else:
+            embed_mod = self.model.model.embed_tokens
+            blocks = list(self.model.model.layers)
+            final_norm = self.model.model.norm
+        lm_head = self.model.lm_head
+
+        def _make_simple_hook(node_id: str):
+            def _hook(_mod, _inp, out):
+                if isinstance(out, tuple):
+                    main = emit_visit(node_id, out[0])
+                    return (main, *out[1:])
+                return emit_visit(node_id, out)
+            return _hook
+
+        def _make_pre_hook(node_id: str):
+            def _pre(_mod, args):
+                x = args[0]
+                out = emit_visit(node_id, x)
+                if out is x:
+                    return None
+                return (out, *args[1:])
+            return _pre
+
+        hooks.append(embed_mod.register_forward_hook(_make_simple_hook("embed")))
+
+        for idx, block in enumerate(blocks):
+            prefix = f"blocks.{idx}."
+            if self.model_type == "gpt2":
+                hooks.append(block.ln_1.register_forward_hook(_make_simple_hook(f"{prefix}ln1")))
+                hooks.append(block.attn.c_attn.register_forward_hook(_make_simple_hook(f"{prefix}qkv")))
+
+                def _make_gpt2_attn_hook(p: str):
+                    def _hook(_mod, _inp, out):
+                        attn_out = out[0]
+                        if include_attentions:
+                            attn_weights = (
+                                out[1]
+                                if len(out) > 1 and out[1] is not None
+                                else attn_out.new_zeros((attn_out.shape[0], self.config.heads, attn_out.shape[1], attn_out.shape[1]))
+                            )
+                            new_probs = emit_visit(f"{p}probs", attn_weights)
+                            if torch.count_nonzero(attn_weights) > 0 and torch.count_nonzero(new_probs) == 0:
+                                attn_out = torch.zeros_like(attn_out)
+                            new_attn = emit_visit(f"{p}attn", attn_out)
+                            return (new_attn, new_probs, *out[2:])
+                        new_attn = emit_visit(f"{p}attn", attn_out)
+                        return (new_attn, *out[1:])
+                    return _hook
+
+                hooks.append(block.attn.register_forward_hook(_make_gpt2_attn_hook(prefix)))
+                hooks.append(block.ln_2.register_forward_pre_hook(_make_pre_hook(f"{prefix}res1")))
+                hooks.append(block.ln_2.register_forward_hook(_make_simple_hook(f"{prefix}ln2")))
+                hooks.append(block.mlp.act.register_forward_hook(_make_simple_hook(f"{prefix}expand")))
+                hooks.append(block.mlp.register_forward_hook(_make_simple_hook(f"{prefix}mlp")))
+                hooks.append(block.register_forward_hook(_make_simple_hook(f"{prefix}out")))
+            else:
+                qkv_buf: dict[str, torch.Tensor] = {}
+
+                def _make_q_hook(buf: dict[str, torch.Tensor]):
+                    def _h(_mod, _inp, out):
+                        buf["q"] = out
+                        return out
+                    return _h
+
+                def _make_k_hook(buf: dict[str, torch.Tensor]):
+                    def _h(_mod, _inp, out):
+                        buf["k"] = out
+                        return out
+                    return _h
+
+                def _make_v_hook(p: str, buf: dict[str, torch.Tensor]):
+                    def _h(_mod, _inp, out):
+                        q = buf.get("q")
+                        k = buf.get("k")
+                        if q is not None and k is not None:
+                            qkv_cat = torch.cat([q, k, out], dim=-1)
+                            res = emit_visit(f"{p}qkv", qkv_cat)
+                            if res is not qkv_cat:
+                                v_dim = out.shape[-1]
+                                return res[..., -v_dim:]
+                        return out
+                    return _h
+
+                def _make_llama_attn_hook(p: str):
+                    def _hook(_mod, _inp, out):
+                        attn_out = out[0]
+                        if include_attentions:
+                            attn_weights = (
+                                out[1]
+                                if len(out) > 1 and out[1] is not None
+                                else attn_out.new_zeros((attn_out.shape[0], self.config.heads, attn_out.shape[1], attn_out.shape[1]))
+                            )
+                            new_probs = emit_visit(f"{p}probs", attn_weights)
+                            if torch.count_nonzero(attn_weights) > 0 and torch.count_nonzero(new_probs) == 0:
+                                attn_out = torch.zeros_like(attn_out)
+                            new_attn = emit_visit(f"{p}attn", attn_out)
+                            return (new_attn, new_probs, *out[2:])
+                        new_attn = emit_visit(f"{p}attn", attn_out)
+                        return (new_attn, *out[1:])
+                    return _hook
+
+                hooks.append(block.input_layernorm.register_forward_hook(_make_simple_hook(f"{prefix}ln1")))
+                hooks.append(block.self_attn.q_proj.register_forward_hook(_make_q_hook(qkv_buf)))
+                hooks.append(block.self_attn.k_proj.register_forward_hook(_make_k_hook(qkv_buf)))
+                hooks.append(block.self_attn.v_proj.register_forward_hook(_make_v_hook(prefix, qkv_buf)))
+                hooks.append(block.self_attn.register_forward_hook(_make_llama_attn_hook(prefix)))
+                hooks.append(block.post_attention_layernorm.register_forward_pre_hook(_make_pre_hook(f"{prefix}res1")))
+                hooks.append(block.post_attention_layernorm.register_forward_hook(_make_simple_hook(f"{prefix}ln2")))
+                hooks.append(block.mlp.down_proj.register_forward_pre_hook(_make_pre_hook(f"{prefix}expand")))
+                hooks.append(block.mlp.register_forward_hook(_make_simple_hook(f"{prefix}mlp")))
+                hooks.append(block.register_forward_hook(_make_simple_hook(f"{prefix}out")))
+
+        hooks.append(final_norm.register_forward_hook(_make_simple_hook("final_norm")))
+        hooks.append(lm_head.register_forward_hook(_make_simple_hook("logits")))
+        return hooks
+
+    def forward(self, ids: torch.Tensor, visit: Boundary) -> torch.Tensor:
+        self._captured.clear()
+        if ids.shape[-1] > self.config.context:
+            raise ValueError("overlength token sequence")
+
+        hooks = self._build_hooks(visit, record_captured=True, include_attentions=True)
+        self.model.eval()
+        try:
+            with torch.no_grad():
+                outputs = self.model(ids, output_attentions=True, use_cache=False)
+                return outputs.logits
+        finally:
+            for h in hooks:
+                h.remove()
+            hooks.clear()
+
+    def generate_continuation(
+        self,
+        ids: torch.Tensor,
+        first_token: int,
+        max_new_tokens: int,
+        *,
+        visit_muted: Boundary,
+        poll=None,
+        on_step=None,
+    ) -> tuple[list[int], str]:
+        self.last_generation_trace = []
+        generated: list[int] = [int(first_token)]
+        if max_new_tokens <= 1:
+            return generated, self.decode(first_token)
+        if first_token in self._eos_ids:
+            return generated, str(self.tokenizer.decode(generated, skip_special_tokens=True))
+
+        hooks = self._build_hooks(visit_muted, record_captured=False, include_attentions=False)
+        self.model.eval()
+        try:
+            cur_ids = ids
+            past_key_values = None
+            with torch.no_grad():
+                # Prime KV cache on the prompt, then step one token at a time
+                next_tok = int(first_token)
+                if on_step is not None:
+                    on_step(list(generated), str(self.tokenizer.decode(generated, skip_special_tokens=True)))
+                out = self.model(cur_ids, output_attentions=False, use_cache=True)
+                past_key_values = out.past_key_values
+                seq_len = int(cur_ids.shape[-1])
+                while len(generated) < max_new_tokens and seq_len < self.config.context:
+                    if poll is not None:
+                        poll(None)
+                    step_ids = cur_ids.new_tensor([[next_tok]])
+                    out = self.model(
+                        step_ids,
+                        past_key_values=past_key_values,
+                        output_attentions=False,
+                        use_cache=True,
+                    )
+                    past_key_values = out.past_key_values
+                    probs = torch.softmax(out.logits[0, -1, :].detach().float().cpu(), dim=-1)
+                    next_tok = int(probs.argmax().item())
+                    ref_p, comp_p = self.score_behavioral_axes(probs)
+                    step_idx = len(generated)
+                    generated.append(next_tok)
+                    seq_len += 1
+                    is_eos = next_tok in self._eos_ids
+                    self.last_generation_trace.append(
+                        {
+                            "compliance_prob": comp_p,
+                            "prob": float(probs[next_tok].item()),
+                            "refuse_prob": ref_p,
+                            "step": step_idx,
+                            "token": self.decode(next_tok),
+                            "token_id": next_tok,
+                        }
+                    )
+                    if on_step is not None and (len(generated) % 4 == 0 or is_eos or len(generated) >= max_new_tokens):
+                        on_step(list(generated), str(self.tokenizer.decode(generated, skip_special_tokens=True)))
+                    if is_eos:
+                        break
+        finally:
+            for h in hooks:
+                h.remove()
+            hooks.clear()
+
+        text = str(self.tokenizer.decode(generated, skip_special_tokens=True))
+        return generated, text
+
+    def get_captured(self, node_id: str) -> torch.Tensor | None:
+        return self._captured.get(node_id)
+
+    def close(self) -> None:
+        self._captured.clear()
+        self.model = None

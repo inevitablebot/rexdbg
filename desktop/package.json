@@ -1,0 +1,60 @@
+{
+  "name": "rexdbg-desktop",
+  "version": "1.0.0",
+  "author": "RexDBG",
+  "description": "RexDBG desktop application for neural reverse engineering and behavioural tampering",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "start": "tsc && electron .",
+    "pack": "tsc && electron-builder --dir",
+    "dist": "tsc && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.9.3"
+  },
+  "build": {
+    "appId": "org.rexdbg.desktop",
+    "productName": "RexDBG",
+    "directories": {
+      "output": "release-rexdbg"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "frontend/dist"
+      },
+      {
+        "from": "resources/rexdbg-server",
+        "to": "rexdbg-server"
+      },
+      {
+        "from": "../workspace/datasets",
+        "to": "seed-workspace/datasets"
+      },
+      {
+        "from": "../workspace/models",
+        "to": "seed-workspace/models",
+        "filter": [
+          "**/*",
+          "!inbox/**",
+          "!.tmp-*/**"
+        ]
+      }
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        "dir"
+      ]
+    }
+  }
+}
