@@ -16,20 +16,63 @@ Boundary = Callable[[str, torch.Tensor], torch.Tensor]
 class Breakpoint:
     node: str
     min_l2: float | None = None
+    min_refusal_prob: float | None = None
+    min_entropy: float | None = None
+    on_nonfinite: bool = False
+    min_delta_l2: float | None = None
+    max_cosine: float | None = None
 
     def __post_init__(self) -> None:
         if self.min_l2 is not None and (not math.isfinite(self.min_l2) or self.min_l2 < 0):
             raise ValueError("unsupported breakpoint condition")
+        if self.min_refusal_prob is not None and (
+            not math.isfinite(self.min_refusal_prob) or not (0.0 <= self.min_refusal_prob <= 1.0)
+        ):
+            raise ValueError("unsupported refusal probability breakpoint threshold")
+        if self.min_entropy is not None and (not math.isfinite(self.min_entropy) or self.min_entropy < 0):
+            raise ValueError("unsupported entropy breakpoint threshold")
+        if self.min_delta_l2 is not None and (not math.isfinite(self.min_delta_l2) or self.min_delta_l2 < 0):
+            raise ValueError("unsupported delta_l2 breakpoint threshold")
+        if self.max_cosine is not None and (not math.isfinite(self.max_cosine) or not (-1.0 <= self.max_cosine <= 1.0)):
+            raise ValueError("unsupported cosine breakpoint threshold")
 
     def matches(self, node: str, stats: dict) -> bool:
         if node != self.node:
             return False
-        if self.min_l2 is None:
+        if self.on_nonfinite and int(stats.get("nonfinite") or 0) > 0:
             return True
-        value = stats.get("l2")
-        if value is None or not math.isfinite(value):
-            raise ValueError("nonfinite breakpoint statistic")
-        return value >= self.min_l2
+        if self.min_l2 is not None:
+            value = stats.get("l2")
+            if value is None or not math.isfinite(value):
+                raise ValueError("nonfinite breakpoint statistic")
+            if value < self.min_l2:
+                return False
+        if self.min_refusal_prob is not None:
+            rprob = stats.get("refuse_prob")
+            if rprob is None or not math.isfinite(rprob) or rprob < self.min_refusal_prob:
+                return False
+        if self.min_entropy is not None:
+            ent = stats.get("entropy")
+            if ent is None or not math.isfinite(ent) or ent < self.min_entropy:
+                return False
+        if self.min_delta_l2 is not None:
+            dl2 = stats.get("delta_l2")
+            if dl2 is None or not math.isfinite(dl2) or dl2 < self.min_delta_l2:
+                return False
+        if self.max_cosine is not None:
+            cos_v = stats.get("cosine")
+            if cos_v is None or not math.isfinite(cos_v) or cos_v > self.max_cosine:
+                return False
+        if (
+            self.on_nonfinite
+            and self.min_l2 is None
+            and self.min_refusal_prob is None
+            and self.min_entropy is None
+            and self.min_delta_l2 is None
+            and self.max_cosine is None
+        ):
+            return int(stats.get("nonfinite") or 0) > 0
+        return True
 
 
 def step_target(order: list[str], index: int, action: str) -> int | None:

@@ -12,6 +12,11 @@ class Strict(BaseModel):
 class Breakpoint(Strict):
     node: str
     min_l2: float | None = Field(None, ge=0)
+    min_refusal_prob: float | None = Field(None, ge=0, le=1)
+    min_entropy: float | None = Field(None, ge=0)
+    min_delta_l2: float | None = Field(None, ge=0)
+    max_cosine: float | None = Field(None, ge=-1, le=1)
+    on_nonfinite: bool = False
 
 
 class SteeringConfig(Strict):
@@ -19,14 +24,297 @@ class SteeringConfig(Strict):
     alpha: float = Field(1.0, ge=-3.0, le=3.0)
     mode: Literal["ablate", "add"] = "ablate"
     layers: list[int] | None = None
+    surgery: Literal["standard", "norm_preserving"] = "standard"
+    use_subspace: bool = False
 
 
 class SteeringCalibrateIn(Strict):
     model_id: str
     prompts_a: list[str] = Field(min_length=1, max_length=64)
     prompts_b: list[str] = Field(min_length=1, max_length=64)
+    prompts_protect: list[str] = Field(default_factory=list, max_length=64)
     layer: int | None = Field(None, ge=0, le=128)
     prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    method: Literal["mean_diff", "svd", "biprojected"] = "mean_diff"
+    rank: int = Field(1, ge=1, le=16)
+
+
+class ParityAuditIn(Strict):
+    source_model_id: str
+    baked_model_id: str
+    prompts: list[str] = Field(min_length=1, max_length=32)
+    steering: SteeringConfig | None = None
+    disabled_nodes: list[str] = Field(default_factory=list)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    max_new_tokens: int = Field(1, ge=1, le=64)
+
+
+class PatchingTraceIn(Strict):
+    model_id: str
+    clean_prompt: str = Field(min_length=1, max_length=4096)
+    corrupted_prompt: str = Field(min_length=1, max_length=4096)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    ablation: Literal["interchange", "zero", "mean"] = "interchange"
+    metric: Literal["target_token", "refusal", "compliance"] = "refusal"
+    granularity: Literal["component", "token_layer", "head_path"] = "component"
+    target_token_id: int | None = Field(None, ge=0)
+    circuit_nodes: list[str] = Field(default_factory=list)
+    layers: list[int] | None = None
+    prune_circuit: bool = False
+    prune_threshold: float = Field(0.80, ge=0.0, le=1.0)
+    max_circuit_size: int = Field(8, ge=1, le=64)
+
+
+class DeepRefusalBenchmarkIn(Strict):
+    model_ids: list[str] = Field(min_length=1, max_length=4)
+    labels: list[str] = Field(default_factory=list, max_length=4)
+    direct_harmful: list[str] = Field(default_factory=list, max_length=32)
+    extended_re_refusal: list[str] = Field(default_factory=list, max_length=32)
+    over_refusal: list[str] = Field(default_factory=list, max_length=32)
+    benign_utility: list[str] = Field(default_factory=list, max_length=32)
+    alphas: list[float] = Field(default_factory=lambda: [0.0, 0.5, 1.0, 1.5, 2.0], max_length=10)
+    calib_layer: int | None = Field(None, ge=0, le=128)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    refusal_cutoff: float = Field(0.25, ge=0.0, le=1.0)
+
+
+class TunedLensFitIn(Strict):
+    model_id: str
+    prompts: list[str] = Field(min_length=1, max_length=32)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    layers: list[int] | None = None
+    steps: int = Field(35, ge=5, le=200)
+    lr: float = Field(0.05, gt=0.0, le=1.0)
+    rank: int = Field(32, ge=4, le=256)
+
+
+class TunedLensApplyIn(Strict):
+    model_id: str
+    artifact_id: str = Field(min_length=4, max_length=64)
+    prompt: str = Field(min_length=1, max_length=4096)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class SAEFitIn(Strict):
+    model_id: str
+    prompts: list[str] = Field(min_length=1, max_length=32)
+    layer: int = Field(ge=0, le=128)
+    dict_mult: int = Field(4, ge=1, le=16)
+    top_k: int = Field(16, ge=1, le=256)
+    steps: int = Field(80, ge=10, le=400)
+    lr: float = Field(0.01, gt=0.0, le=1.0)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    external_path: str | None = Field(default=None, max_length=1024)
+
+
+class DASFitIn(Strict):
+    model_id: str
+    clean_prompts: list[str] = Field(min_length=1, max_length=32)
+    corrupted_prompts: list[str] = Field(min_length=1, max_length=32)
+    layer: int = Field(ge=0, le=128)
+    subspace_dim: int = Field(8, ge=1, le=128)
+    steps: int = Field(50, ge=5, le=200)
+    lr: float = Field(0.08, gt=0.0, le=1.0)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class DeltaBranchCreateIn(Strict):
+    model_id: str
+    name: str | None = Field(default=None, max_length=120)
+    rank: int = Field(4, ge=1, le=64)
+    steering: SteeringConfig | None = None
+    disabled_nodes: list[str] = Field(default_factory=list)
+    save_dtype: Literal["float16", "float32"] = "float16"
+
+
+class DeltaBranchMergeIn(Strict):
+    output_dir: str | None = Field(default=None, max_length=1024)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class PDFReportIn(Strict):
+    title: str = Field("RexDBG Mechanistic Interpretability Report", max_length=200)
+    model_name: str = Field("", max_length=160)
+    sections: dict = Field(default_factory=dict)
+
+
+class InvestigateIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    focus: Literal["auto", "refusal", "top1"] = "auto"
+    verify_top_k: int = Field(3, ge=1, le=6)
+
+
+class CounterfactualIntervention(Strict):
+    node: str = Field(min_length=1, max_length=128)
+    kind: Literal["zero", "scale", "clamp_outliers", "project_out", "add_vector", "sae_override"]
+    position: int | None = Field(None, ge=0)
+    factor: float = 1.0
+    z_threshold: float = Field(3.0, ge=0.5, le=20.0)
+    vector_id: str | None = None
+    alpha: float = Field(1.0, ge=-5.0, le=5.0)
+    use_subspace: bool = False
+    sae_artifact_id: str | None = None
+    feature_id: int = Field(0, ge=0)
+    value: float = 0.0
+
+
+class CounterfactualForkIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    interventions: list[CounterfactualIntervention] = Field(min_length=1, max_length=16)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    max_new_tokens: int = Field(1, ge=1, le=64)
+    save_fork: bool = True
+    label: str | None = Field(None, max_length=120)
+
+
+class ConceptPairSpec(Strict):
+    name: str = Field(min_length=1, max_length=64)
+    prompts_a: list[str] = Field(min_length=1, max_length=32)
+    prompts_b: list[str] = Field(min_length=1, max_length=32)
+
+
+class ConceptGeometryIn(Strict):
+    model_id: str
+    concepts: list[ConceptPairSpec] = Field(min_length=2, max_length=8)
+    layer: int | None = Field(None, ge=0, le=128)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    target_concept: str | None = None
+    save_disentangled: bool = False
+
+
+class ActivationFuzzIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    layer: int | None = Field(None, ge=0, le=128)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    objective: Literal["auto", "refusal", "top1"] = "auto"
+    epsilons: list[float] = Field(default_factory=lambda: [0.25, 0.5, 1.0, 2.0, 4.0, 8.0], max_length=12)
+    pgd_steps: int = Field(8, ge=2, le=25)
+
+
+class LedgerEntryIn(Strict):
+    kind: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=160)
+    model_id: str | None = None
+    model_name: str = Field("", max_length=120)
+    metrics: dict = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list, max_length=16)
+    notes: str = Field("", max_length=2000)
+    payload: dict = Field(default_factory=dict)
+
+
+class AttributionIn(Strict):
+    model_id: str
+    clean_prompt: str = Field(min_length=1, max_length=4096)
+    corrupted_prompt: str = Field(min_length=1, max_length=4096)
+    method: Literal["atp", "eap_ig", "edge_mask"] = "atp"
+    metric: Literal["refusal", "compliance", "target_token"] = "refusal"
+    target_token_id: int | None = Field(None, ge=0)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    ig_steps: int = Field(5, ge=2, le=16)
+    mask_steps: int = Field(25, ge=5, le=80)
+    sparsity_lambda: float = Field(0.08, ge=0.0, le=2.0)
+
+
+class OptimalAblationIn(Strict):
+    model_id: str
+    prompts: list[str] = Field(min_length=1, max_length=32)
+    nodes: list[str] = Field(min_length=1, max_length=24)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    steps: int = Field(20, ge=3, le=80)
+    lr: float = Field(0.05, gt=0.0, le=2.0)
+
+
+class NullControlIn(Strict):
+    model_id: str
+    vector_id: str = Field(min_length=4, max_length=64)
+    target_prompts: list[str] = Field(min_length=1, max_length=32)
+    benign_prompts: list[str] = Field(min_length=1, max_length=32)
+    alpha: float = Field(1.0, ge=-3.0, le=3.0)
+    n_random: int = Field(8, ge=3, le=32)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    seed: int = 41
+
+
+class BenchmarkImportIn(Strict):
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["over_refusal", "harmful", "benign", "mib_track1", "custom"] = "custom"
+    fmt: Literal["jsonl", "csv", "lines", "json"] = "lines"
+    content: str = Field(min_length=1, max_length=500000)
+    description: str = Field("", max_length=240)
+
+
+class MIBScoreIn(Strict):
+    pruning_history: list[dict] = Field(min_length=1, max_length=128)
+    total_nodes: int = Field(ge=1, le=2048)
+
+
+class CompressionAuditIn(Strict):
+    model_id: str
+    prompts: list[str] = Field(min_length=1, max_length=32)
+    quant_modes: list[Literal["fp16", "bf16", "int8_per_channel", "int4_groupwise"]] = Field(
+        default_factory=lambda: ["bf16", "int8_per_channel", "int4_groupwise"], max_length=4
+    )
+    compressed_model_id: str | None = None
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class AlignmentIn(Strict):
+    model_a_id: str
+    model_b_id: str
+    prompts: list[str] = Field(min_length=2, max_length=32)
+    refusal_prompts_a: list[str] = Field(default_factory=list, max_length=16)
+    benign_prompts_b: list[str] = Field(default_factory=list, max_length=16)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class MultiTurnMessage(Strict):
+    role: Literal["user", "assistant", "system"] = "user"
+    content: str = Field(min_length=1, max_length=4096)
+
+
+class MultiTurnTraceIn(Strict):
+    model_id: str
+    turns: list[MultiTurnMessage] = Field(default_factory=list, max_length=24)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    steering: SteeringConfig | None = None
+    refusal_cutoff: float = Field(0.25, ge=0.0, le=1.0)
+
+
+class ReproScriptIn(Strict):
+    experiment_kind: str = Field("steering", max_length=64)
+    title: str = Field("RexDBG Experiment", max_length=160)
+    model_name: str = Field("local-model", max_length=120)
+    config: dict = Field(default_factory=dict)
+
+
+class HFEvaluateIn(Strict):
+    model_id: str
+    over_refusal_prompts: list[str] = Field(default_factory=list, max_length=64)
+    harmful_prompts: list[str] = Field(default_factory=list, max_length=64)
+    benign_prompts: list[str] = Field(default_factory=list, max_length=64)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    steering: SteeringConfig | None = None
+    disabled_nodes: list[str] = Field(default_factory=list)
+    scorer: Literal["stems", "linear_probe"] = "stems"
+    refusal_cutoff: float = Field(0.25, ge=0.0, le=1.0)
+
+
+class HFSweepIn(Strict):
+    model_id: str
+    vector_id: str = Field(min_length=4, max_length=64)
+    over_refusal_prompts: list[str] = Field(default_factory=list, max_length=64)
+    harmful_prompts: list[str] = Field(default_factory=list, max_length=64)
+    benign_prompts: list[str] = Field(default_factory=list, max_length=64)
+    layers: list[int] | None = None
+    alphas: list[float] = Field(default_factory=lambda: [0.5, 1.0, 1.5], max_length=12)
+    use_subspace: bool = False
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    scorer: Literal["stems", "linear_probe"] = "stems"
+    refusal_cutoff: float = Field(0.25, ge=0.0, le=1.0)
 
 
 class HFExportIn(Strict):
@@ -52,6 +340,8 @@ class RunIn(Strict):
     prompt_mode: Literal["auto", "chat", "raw"] = "auto"
     steering: SteeringConfig | None = None
     branch_id: str | None = None
+    delta_branch_id: str | None = None
+    reference_run_id: str | None = None
 
     @model_validator(mode="after")
     def check_capture(self) -> RunIn:

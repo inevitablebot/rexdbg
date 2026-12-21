@@ -65,3 +65,29 @@ def init_workspace(home: Path | None = None) -> Path:
 
 def load_config(home: Path) -> dict:
     return tomllib.loads((Path(home) / "config.toml").read_text(encoding="utf-8"))
+
+
+def resolve_device(requested: str | None = "cpu") -> str:
+    """Resolve configured device ('cpu', 'cuda', 'mps', 'auto') with safe CPU fallback."""
+    choice = str(requested or "cpu").strip().lower()
+    if choice == "cpu":
+        return "cpu"
+    try:
+        import torch
+
+        if choice == "auto":
+            if torch.cuda.is_available():
+                return "cuda"
+            mps = getattr(getattr(torch, "backends", None), "mps", None)
+            if mps is not None and mps.is_available():
+                return "mps"
+            return "cpu"
+        if choice.startswith("cuda") and torch.cuda.is_available():
+            return choice
+        if choice == "mps":
+            mps = getattr(getattr(torch, "backends", None), "mps", None)
+            if mps is not None and mps.is_available():
+                return "mps"
+    except Exception:
+        return "cpu"
+    return "cpu"

@@ -11,6 +11,8 @@ import { BottomConsole } from './features/console/BottomConsole'
 import { BranchDrawer } from './features/edits/BranchDrawer'
 import { CompareView } from './features/compare/CompareView'
 import { EvaluationView } from './features/compare/EvaluationView'
+import { ResearchStudioView } from './features/studio/ResearchStudioView'
+import { CommandPalette } from './features/command/CommandPalette'
 
 export function App() {
   const {
@@ -20,6 +22,15 @@ export function App() {
     setActiveTab,
     setDebuggerView,
     setBranchDrawerOpen,
+    setCommandPaletteOpen,
+    models,
+    selectedModelId,
+    breakpoints,
+    disabledTargets,
+    steeringVectorId,
+    steeringAlpha,
+    activeDeltaBranchId,
+    setActiveDeltaBranchId,
     startRun,
     controlActiveRun,
     toggleBreakpoint,
@@ -152,6 +163,7 @@ export function App() {
 
             {activeTab === 'compare' && <CompareView />}
             {activeTab === 'evaluate' && <EvaluationView />}
+            {activeTab === 'studio' && <ResearchStudioView />}
           </main>
 
           {activeTab === 'debugger' && (
@@ -164,6 +176,75 @@ export function App() {
       )}
 
       <BranchDrawer />
+      <CommandPalette />
+
+      {bootstrapped && (
+        <footer className="telemetry-bar" data-testid="telemetry-statusbar">
+          <div className="telemetry-group">
+            {(() => {
+              const m = models.find((x) => x.id === selectedModelId)
+              return m ? (
+                <>
+                  <span className="telemetry-item mono">
+                    <span className="status-dot-ok" /> {m.name}
+                  </span>
+                  <span className="telemetry-sep">·</span>
+                  <span className="telemetry-item mono muted">{m.architecture} · {m.config.layers}L×{m.config.width}d</span>
+                </>
+              ) : (
+                <span className="telemetry-item muted">No model selected</span>
+              )
+            })()}
+            {steeringVectorId && Math.abs(steeringAlpha) >= 1e-6 && (
+              <>
+                <span className="telemetry-sep">·</span>
+                <span className="telemetry-item mono" style={{ color: '#c4b5fd' }}>α={steeringAlpha.toFixed(1)}</span>
+              </>
+            )}
+            {activeDeltaBranchId && (
+              <>
+                <span className="telemetry-sep">·</span>
+                <button
+                  data-testid="telemetry-unmount-delta"
+                  className="telemetry-item mono"
+                  style={{
+                    background: 'rgba(139, 92, 246, 0.2)',
+                    border: '1px solid rgba(167, 139, 250, 0.45)',
+                    color: '#ddd6fe',
+                    borderRadius: 4,
+                    padding: '0 6px',
+                    fontSize: 10,
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => setActiveDeltaBranchId(null)}
+                  title="Mounted live LoRA delta branch — click to unmount"
+                >
+                  LoRA: {activeDeltaBranchId} ×
+                </button>
+              </>
+            )}
+            {Object.values(disabledTargets).filter(Boolean).length > 0 && (
+              <>
+                <span className="telemetry-sep">·</span>
+                <span className="telemetry-item mono" style={{ color: '#fcd34d' }}>
+                  {Object.values(disabledTargets).filter(Boolean).length} bypassed
+                </span>
+              </>
+            )}
+            <span className="telemetry-sep">·</span>
+            <span className="telemetry-item mono muted">{Object.keys(breakpoints).length} BP</span>
+          </div>
+          <div className="telemetry-group">
+            <span className="telemetry-item muted mono" style={{ fontSize: 10 }}>F5 Run · F9 BP · F10 Over · F11 Into</span>
+            <button
+              className="telemetry-cmd-btn mono"
+              onClick={() => setCommandPaletteOpen(true)}
+            >
+              Ctrl+K Palette
+            </button>
+          </div>
+        </footer>
+      )}
     </div>
   )
 }

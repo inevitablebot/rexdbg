@@ -38,7 +38,22 @@ import type {
 } from '../api/types'
 import { createInitialSession, reconstructAtSeq, reduceTraceEvent } from './reducer'
 
-export type MainTab = 'debugger' | 'compare' | 'evaluate'
+export type MainTab = 'debugger' | 'compare' | 'evaluate' | 'studio'
+export type StudioSubTab =
+  | 'investigator'
+  | 'counterfactual'
+  | 'geometry'
+  | 'fuzzer'
+  | 'attribution'
+  | 'controls'
+  | 'compression'
+  | 'alignment'
+  | 'multiturn'
+  | 'patching'
+  | 'benchmark'
+  | 'plugins'
+  | 'delta'
+  | 'ledger'
 export type DebuggerView = 'graph' | 'prediction' | 'disassembly'
 
 const ATTN_SUFFIXES = new Set(['ln1', 'qkv', 'probs', 'attn'])
@@ -84,7 +99,11 @@ interface StoreState {
   bootstrapped: boolean
   importingModel: boolean
   activeTab: MainTab
+  studioSubTab: StudioSubTab
   debuggerView: DebuggerView
+  commandPaletteOpen: boolean
+  referenceRunId: string | null
+  reportSections: Record<string, unknown>
   connectionState: ConnectionState
   models: ModelSummary[]
   inbox: InboxCandidate[]
@@ -99,6 +118,8 @@ interface StoreState {
   steeringAlpha: number
   steeringMode: 'ablate' | 'add'
   steeringScope: 'all' | 'late' | 'calib'
+  steeringSurgery: 'standard' | 'norm_preserving'
+  steeringUseSubspace: boolean
   selectedModelId: string | null
   modelGraph: ModelGraph | null
   collapsedBlocks: Record<string, boolean>
@@ -111,6 +132,8 @@ interface StoreState {
   selectedCaptureNodes: string[]
   prompt: string
   activeBranchId: string | null
+  activeDeltaBranchId: string | null
+  graphDiffMap: Record<string, number>
   branchDrawerOpen: boolean
   draftBranch: DraftBranch | null
   session: SessionState | null
@@ -119,7 +142,11 @@ interface StoreState {
   lastError: string | null
 
   setActiveTab: (tab: MainTab) => void
+  setStudioSubTab: (sub: StudioSubTab) => void
   setDebuggerView: (view: DebuggerView) => void
+  setCommandPaletteOpen: (open: boolean) => void
+  setReferenceRunId: (runId: string | null) => void
+  setReportSection: (key: string, data: unknown) => void
   setPrompt: (prompt: string) => void
   setCaptureMode: (mode: 'off' | 'summary' | 'selected' | 'full') => void
   setMaxNewTokens: (n: number) => void
@@ -133,19 +160,31 @@ interface StoreState {
   toggleBlockBreakpoints: (blockId: string) => void
   toggleBreakpoint: (nodeId: string, minL2?: number | null) => void
   setBreakpointThreshold: (nodeId: string, minL2: number | null) => void
+  updateBreakpoint: (nodeId: string, patch: Partial<BreakpointSpec>) => void
   selectNode: (nodeId: string) => void
   pinPosition: (pos: number) => void
   scrubToSeq: (seq: number) => void
   returnToLive: () => void
   setBranchDrawerOpen: (open: boolean) => void
   setActiveBranchId: (branchId: string | null) => void
+  setActiveDeltaBranchId: (branchId: string | null) => void
+  setGraphDiffMap: (map: Record<string, number>) => void
   setDraftBranch: (draft: DraftBranch | null) => void
   setSteeringVectorId: (id: string | null) => void
   setSteeringAlpha: (alpha: number) => void
   setSteeringMode: (mode: 'ablate' | 'add') => void
   setSteeringScope: (scope: 'all' | 'late' | 'calib') => void
+  setSteeringSurgery: (surgery: 'standard' | 'norm_preserving') => void
+  setSteeringUseSubspace: (use: boolean) => void
   clearSteering: () => void
-  calibrateSteeringDirection: (payload: { promptsA: string[]; promptsB: string[]; layer: number | null }) => Promise<SteeringVectorMeta | null>
+  calibrateSteeringDirection: (payload: {
+    promptsA: string[]
+    promptsB: string[]
+    promptsProtect?: string[]
+    layer: number | null
+    method?: 'mean_diff' | 'svd' | 'biprojected'
+    rank?: number
+  }) => Promise<SteeringVectorMeta | null>
   exportActiveHFModel: () => Promise<HFExportResponse | null>
   cacheSlice: (key: string, data: SnapshotSliceResponse) => void
   clearError: () => void
@@ -181,7 +220,11 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   bootstrapped: false,
   importingModel: false,
   activeTab: 'debugger',
+  studioSubTab: 'investigator',
   debuggerView: 'graph',
+  commandPaletteOpen: false,
+  referenceRunId: null,
+  reportSections: {},
   connectionState: 'disconnected',
   models: [],
   inbox: [],
@@ -196,6 +239,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   steeringAlpha: 0,
   steeringMode: 'ablate',
   steeringScope: 'all',
+  steeringSurgery: 'standard',
+  steeringUseSubspace: false,
   selectedModelId: null,
   modelGraph: null,
   collapsedBlocks: {},
@@ -208,6 +253,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   selectedCaptureNodes: [],
   prompt: '',
   activeBranchId: null,
+  activeDeltaBranchId: null,
+  graphDiffMap: {},
   branchDrawerOpen: false,
   draftBranch: null,
   session: null,
@@ -216,7 +263,11 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   lastError: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
+  setStudioSubTab: (studioSubTab) => set({ studioSubTab }),
   setDebuggerView: (debuggerView) => set({ debuggerView }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  setReferenceRunId: (referenceRunId) => set({ referenceRunId }),
+  setReportSection: (key, data) => set((s) => ({ reportSections: { ...s.reportSections, [key]: data } })),
   setPrompt: (prompt) => set({ prompt }),
   setCaptureMode: (captureMode) => set({ captureMode }),
   setMaxNewTokens: (maxNewTokens) => set({ maxNewTokens }),
@@ -354,7 +405,14 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
     set((s) => {
       if (!s.breakpoints[nodeId]) return s
       return {
-        breakpoints: { ...s.breakpoints, [nodeId]: { node: nodeId, min_l2: minL2 } },
+        breakpoints: { ...s.breakpoints, [nodeId]: { ...s.breakpoints[nodeId], min_l2: minL2 } },
+      }
+    }),
+  updateBreakpoint: (nodeId, patch) =>
+    set((s) => {
+      if (!s.breakpoints[nodeId]) return s
+      return {
+        breakpoints: { ...s.breakpoints, [nodeId]: { ...s.breakpoints[nodeId], ...patch, node: nodeId } },
       }
     }),
   selectNode: (nodeId) =>
@@ -405,11 +463,15 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
     }),
   setBranchDrawerOpen: (branchDrawerOpen) => set({ branchDrawerOpen }),
   setActiveBranchId: (activeBranchId) => set({ activeBranchId }),
+  setActiveDeltaBranchId: (activeDeltaBranchId) => set({ activeDeltaBranchId }),
+  setGraphDiffMap: (graphDiffMap) => set({ graphDiffMap }),
   setDraftBranch: (draftBranch) => set({ draftBranch }),
   setSteeringVectorId: (steeringVectorId) => set({ steeringVectorId }),
   setSteeringAlpha: (steeringAlpha) => set({ steeringAlpha }),
   setSteeringMode: (steeringMode) => set({ steeringMode }),
   setSteeringScope: (steeringScope) => set({ steeringScope }),
+  setSteeringSurgery: (steeringSurgery) => set({ steeringSurgery }),
+  setSteeringUseSubspace: (steeringUseSubspace) => set({ steeringUseSubspace }),
   clearSteering: () => set({ steeringAlpha: 0 }),
   cacheSlice: (key, data) => set((s) => ({ sliceCache: { ...s.sliceCache, [key]: data } })),
   clearError: () => set({ lastError: null }),
@@ -549,7 +611,7 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
     }
   },
 
-  calibrateSteeringDirection: async ({ promptsA, promptsB, layer }) => {
+  calibrateSteeringDirection: async ({ promptsA, promptsB, promptsProtect, layer, method, rank }) => {
     const state = get()
     if (!state.selectedModelId) {
       set({ lastError: 'Select a model first.' })
@@ -561,19 +623,23 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
         model_id: state.selectedModelId,
         prompts_a: promptsA,
         prompts_b: promptsB,
+        prompts_protect: promptsProtect ?? [],
         layer,
         prompt_mode: state.promptMode,
+        method: method ?? 'mean_diff',
+        rank: rank ?? 1,
       })
       const vectors = await fetchSteeringVectors(state.selectedModelId)
       set((s) => ({
         steeringVectors: vectors.length ? vectors : [meta, ...s.steeringVectors],
         steeringVectorId: meta.vector_id,
         steeringAlpha: 1.0,
+        steeringUseSubspace: Boolean(meta.method === 'svd' && (meta.rank ?? 1) > 1),
         auditLog: [
           {
             time: nowStamp(),
             level: 'info',
-            message: `Calibrated steering ${meta.vector_id} @ L${meta.layer} (||Δ||=${meta.diff_norm.toFixed(2)})`,
+            message: `Calibrated steering ${meta.vector_id} [${meta.method ?? 'mean_diff'} k=${meta.rank ?? 1}] @ L${meta.layer} (||Δ||=${meta.diff_norm.toFixed(2)}, srank=${(meta.stable_rank ?? 1).toFixed(2)})`,
           },
           ...s.auditLog,
         ],
@@ -645,6 +711,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
                 alpha: state.steeringAlpha,
                 mode: state.steeringMode,
                 layers: steeringLayers,
+                surgery: state.steeringSurgery,
+                use_subspace: state.steeringUseSubspace,
               }
             : null,
       })
@@ -710,6 +778,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
         alpha: state.steeringAlpha,
         mode: state.steeringMode,
         layers: layerList,
+        surgery: state.steeringSurgery,
+        use_subspace: state.steeringUseSubspace,
       }
     }
 
@@ -725,6 +795,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
         steering: steeringSpec,
         max_new_tokens: state.maxNewTokens,
         branch_id: branchId,
+        delta_branch_id: state.activeDeltaBranchId || null,
+        reference_run_id: state.referenceRunId || null,
       })
 
       if (activeStreamStop) {

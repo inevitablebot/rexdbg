@@ -1,17 +1,40 @@
 import type {
+  ActivationFuzzResponse,
+  AlignmentResponse,
+  AttributionResponse,
+  BenchmarkSuiteInfo,
   BranchRecord,
   BreakpointSpec,
+  CompressionAuditResponse,
+  ConceptGeometryResponse,
+  CounterfactualForkResponse,
+  CounterfactualInterventionSpec,
+  DASMeta,
   DatasetInfo,
+  DeepRefusalBenchmarkResponse,
+  DeltaBranchMeta,
   EvaluationRecord,
   HFExportResponse,
+  HFSweepResponse,
   InboxCandidate,
+  InvestigateResponse,
+  LedgerEntry,
   ModelGraph,
   ModelSummary,
+  MultiTurnTraceResponse,
+  NullControlResponse,
+  OptimalAblationResponse,
+  ParityAuditResponse,
+  PatchingTraceResponse,
+  PluginRegistryResponse,
   RunSummary,
+  SAEMeta,
   SnapshotSliceResponse,
   SteeringSpec,
   SteeringVectorMeta,
   TraceEvent,
+  TunedLensApplyResponse,
+  TunedLensMeta,
 } from './types'
 
 export class ApiClientError extends Error {
@@ -128,6 +151,8 @@ export async function createRun(payload: {
   steering?: SteeringSpec | null
   max_new_tokens?: number
   branch_id?: string | null
+  delta_branch_id?: string | null
+  reference_run_id?: string | null
 }): Promise<{ run_id: string; state: string }> {
   return request<{ run_id: string; state: string }>('/runs', {
     method: 'POST',
@@ -195,10 +220,209 @@ export async function calibrateSteering(payload: {
   model_id: string
   prompts_a: string[]
   prompts_b: string[]
+  prompts_protect?: string[]
   layer?: number | null
   prompt_mode?: 'auto' | 'chat' | 'raw'
+  method?: 'mean_diff' | 'svd' | 'biprojected'
+  rank?: number
 }): Promise<SteeringVectorMeta> {
   return request<SteeringVectorMeta>('/steering/calibrate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runParityAudit(payload: {
+  source_model_id: string
+  baked_model_id: string
+  prompts: string[]
+  steering?: SteeringSpec | null
+  disabled_nodes?: string[]
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  max_new_tokens?: number
+}): Promise<ParityAuditResponse> {
+  return request<ParityAuditResponse>('/parity/audit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runPatchingTrace(payload: {
+  model_id: string
+  clean_prompt: string
+  corrupted_prompt: string
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  ablation?: 'interchange' | 'zero' | 'mean'
+  metric?: 'target_token' | 'refusal' | 'compliance'
+  granularity?: 'component' | 'token_layer' | 'head_path'
+  target_token_id?: number | null
+  circuit_nodes?: string[]
+  layers?: number[] | null
+  prune_circuit?: boolean
+  prune_threshold?: number
+  max_circuit_size?: number
+}): Promise<PatchingTraceResponse> {
+  return request<PatchingTraceResponse>('/patching/trace', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runDeepRefusalBenchmark(payload: {
+  model_ids: string[]
+  labels?: string[]
+  direct_harmful?: string[]
+  extended_re_refusal?: string[]
+  over_refusal?: string[]
+  benign_utility?: string[]
+  alphas?: number[]
+  calib_layer?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  refusal_cutoff?: number
+}): Promise<DeepRefusalBenchmarkResponse> {
+  return request<DeepRefusalBenchmarkResponse>('/benchmarks/deeprefusal', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchPlugins(): Promise<PluginRegistryResponse> {
+  return request<PluginRegistryResponse>('/plugins')
+}
+
+export async function fitTunedLens(payload: {
+  model_id: string
+  prompts: string[]
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  layers?: number[] | null
+  steps?: number
+  lr?: number
+  rank?: number
+}): Promise<TunedLensMeta> {
+  return request<TunedLensMeta>('/plugins/lens/fit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function applyTunedLens(payload: {
+  model_id: string
+  artifact_id: string
+  prompt: string
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<TunedLensApplyResponse> {
+  return request<TunedLensApplyResponse>('/plugins/lens/apply', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fitSAE(payload: {
+  model_id: string
+  prompts: string[]
+  layer: number
+  dict_mult?: number
+  top_k?: number
+  steps?: number
+  lr?: number
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  external_path?: string | null
+}): Promise<SAEMeta> {
+  return request<SAEMeta>('/plugins/sae/fit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fitDAS(payload: {
+  model_id: string
+  clean_prompts: string[]
+  corrupted_prompts: string[]
+  layer: number
+  subspace_dim?: number
+  steps?: number
+  lr?: number
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<DASMeta> {
+  return request<DASMeta>('/plugins/das/fit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchDeltaBranches(modelId?: string): Promise<DeltaBranchMeta[]> {
+  const q = modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''
+  const res = await request<{ branches: DeltaBranchMeta[] }>(`/delta-branches${q}`)
+  return res.branches
+}
+
+export async function createDeltaBranch(payload: {
+  model_id: string
+  name?: string
+  rank?: number
+  steering?: SteeringSpec | null
+  disabled_nodes?: string[]
+  save_dtype?: 'float16' | 'float32'
+}): Promise<DeltaBranchMeta> {
+  return request<DeltaBranchMeta>('/delta-branches', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function mergeDeltaBranch(
+  branchId: string,
+  payload: { name?: string; output_dir?: string },
+): Promise<{ branch_id: string; export_dir: string; files: string[]; merged_tensors: number; shards: number }> {
+  return request(`/delta-branches/${encodeURIComponent(branchId)}/merge`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteDeltaBranch(branchId: string): Promise<{ deleted: boolean; branch_id: string }> {
+  return request(`/delta-branches/${encodeURIComponent(branchId)}`, { method: 'DELETE' })
+}
+
+export async function downloadPdfReport(payload: {
+  title: string
+  model_name?: string
+  sections: Record<string, unknown>
+}): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  if (sessionToken) headers.set('x-rexdbg-token', sessionToken)
+  const resp = await fetch('/api/v1/reports/pdf', {
+    method: 'POST',
+    headers,
+    credentials: 'same-origin',
+    body: JSON.stringify(payload),
+  })
+  if (!resp.ok) {
+    throw new ApiClientError(resp.status, 'PDF_EXPORT_FAILED', `PDF export failed (${resp.status})`)
+  }
+  const blob = await resp.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${payload.title.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'rexdbg_report'}.pdf`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export async function runHFSweep(payload: {
+  model_id: string
+  vector_id: string
+  over_refusal_prompts: string[]
+  harmful_prompts: string[]
+  benign_prompts: string[]
+  layers?: number[] | null
+  alphas?: number[]
+  use_subspace?: boolean
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  scorer?: 'stems' | 'linear_probe'
+  refusal_cutoff?: number
+}): Promise<HFSweepResponse> {
+  return request<HFSweepResponse>('/hf/sweep', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
@@ -327,6 +551,214 @@ export async function compareRuns(baseId: string, targetId: string, position?: n
       } | null
     }>
   }>(`/compare/runs?base=${encodeURIComponent(baseId)}&target=${encodeURIComponent(targetId)}${posQ}`)
+}
+
+export async function runInvestigate(payload: {
+  model_id: string
+  prompt: string
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  focus?: 'auto' | 'refusal' | 'top1'
+  verify_top_k?: number
+}): Promise<InvestigateResponse> {
+  return request<InvestigateResponse>('/investigate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchCounterfactualForks(modelId?: string): Promise<CounterfactualForkResponse[]> {
+  const q = modelId ? `?model_id=${encodeURIComponent(modelId)}` : ''
+  const res = await request<{ forks: CounterfactualForkResponse[] }>(`/counterfactual/forks${q}`)
+  return res.forks
+}
+
+export async function runCounterfactualFork(payload: {
+  model_id: string
+  prompt: string
+  interventions: CounterfactualInterventionSpec[]
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  max_new_tokens?: number
+  save_fork?: boolean
+  label?: string
+}): Promise<CounterfactualForkResponse> {
+  return request<CounterfactualForkResponse>('/counterfactual/fork', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runConceptGeometry(payload: {
+  model_id: string
+  concepts: Array<{ name: string; prompts_a: string[]; prompts_b: string[] }>
+  layer?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  target_concept?: string | null
+  save_disentangled?: boolean
+}): Promise<ConceptGeometryResponse> {
+  return request<ConceptGeometryResponse>('/geometry/concepts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function runActivationFuzz(payload: {
+  model_id: string
+  prompt: string
+  layer?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  objective?: 'auto' | 'refusal' | 'top1'
+  epsilons?: number[]
+  pgd_steps?: number
+}): Promise<ActivationFuzzResponse> {
+  return request<ActivationFuzzResponse>('/fuzz/boundary', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchLedger(kind?: string, modelId?: string): Promise<LedgerEntry[]> {
+  const params = new URLSearchParams()
+  if (kind) params.set('kind', kind)
+  if (modelId) params.set('model_id', modelId)
+  const q = params.toString() ? `?${params.toString()}` : ''
+  const res = await request<{ entries: LedgerEntry[] }>(`/ledger${q}`)
+  return res.entries
+}
+
+export async function createLedgerEntry(payload: {
+  kind: string
+  title: string
+  model_id?: string | null
+  model_name?: string
+  metrics?: Record<string, unknown>
+  tags?: string[]
+  notes?: string
+  payload?: Record<string, unknown>
+}): Promise<LedgerEntry> {
+  return request<LedgerEntry>('/ledger', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function deleteLedgerEntry(entryId: string): Promise<{ deleted: boolean; entry_id: string }> {
+  return request(`/ledger/${encodeURIComponent(entryId)}`, { method: 'DELETE' })
+}
+
+export async function runAttributionTrace(payload: {
+  model_id: string
+  clean_prompt: string
+  corrupted_prompt: string
+  method: 'atp' | 'eap_ig' | 'edge_mask'
+  metric?: 'refusal' | 'compliance' | 'target_token'
+  target_token_id?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  ig_steps?: number
+  mask_steps?: number
+  sparsity_lambda?: number
+}): Promise<AttributionResponse> {
+  return request<AttributionResponse>('/attribution/trace', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runOptimalAblation(payload: {
+  model_id: string
+  prompts: string[]
+  nodes: string[]
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  steps?: number
+  lr?: number
+}): Promise<OptimalAblationResponse> {
+  return request<OptimalAblationResponse>('/ablation/optimal', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runNullControls(payload: {
+  model_id: string
+  vector_id: string
+  target_prompts: string[]
+  benign_prompts: string[]
+  alpha?: number
+  n_random?: number
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  seed?: number
+}): Promise<NullControlResponse> {
+  return request<NullControlResponse>('/steering/null-controls', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function fetchBenchmarkSuites(): Promise<BenchmarkSuiteInfo[]> {
+  const res = await request<{ suites: BenchmarkSuiteInfo[] }>('/benchmarks/suites')
+  return res.suites
+}
+
+export async function importBenchmarkSuite(payload: {
+  name: string
+  kind: 'over_refusal' | 'harmful' | 'benign' | 'mib_track1' | 'custom'
+  fmt: 'jsonl' | 'csv' | 'lines' | 'json'
+  content: string
+  description?: string
+}): Promise<BenchmarkSuiteInfo> {
+  return request<BenchmarkSuiteInfo>('/benchmarks/suites/import', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function computeMibScores(payload: {
+  pruning_history: Array<Record<string, unknown>>
+  total_nodes: number
+}): Promise<{ cpr: number; cmd: number; area_under_faith: number; n_steps: number }> {
+  return request('/benchmarks/mib-score', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runCompressionAudit(payload: {
+  model_id: string
+  prompts: string[]
+  quant_modes?: Array<'fp16' | 'bf16' | 'int8_per_channel' | 'int4_groupwise'>
+  compressed_model_id?: string | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<CompressionAuditResponse> {
+  return request<CompressionAuditResponse>('/audit/compression', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runCrossAlignment(payload: {
+  model_a_id: string
+  model_b_id: string
+  prompts: string[]
+  refusal_prompts_a?: string[]
+  benign_prompts_b?: string[]
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<AlignmentResponse> {
+  return request<AlignmentResponse>('/alignment/cka-procrustes', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runMultiTurnTrace(payload: {
+  model_id: string
+  turns?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  steering?: SteeringSpec | null
+  refusal_cutoff?: number
+}): Promise<MultiTurnTraceResponse> {
+  return request<MultiTurnTraceResponse>('/trace/multiturn', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function downloadReproScript(payload: {
+  experiment_kind: string
+  title: string
+  model_name?: string
+  config?: Record<string, unknown>
+}): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  if (sessionToken) headers.set('x-rexdbg-token', sessionToken)
+  const resp = await fetch('/api/v1/reports/script', {
+    method: 'POST',
+    headers,
+    credentials: 'same-origin',
+    body: JSON.stringify(payload),
+  })
+  if (!resp.ok) throw new ApiClientError(resp.status, 'SCRIPT_EXPORT_FAILED', `Script export failed (${resp.status})`)
+  const blob = await resp.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${payload.title.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 50) || 'rexdbg_repro'}.py`
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export async function fetchDatasets(): Promise<DatasetInfo[]> {

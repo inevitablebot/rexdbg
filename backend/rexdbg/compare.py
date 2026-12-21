@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -18,19 +19,55 @@ def _tensor_group(name: str) -> str:
         parts = name.split(".")
         if len(parts) >= 2:
             return f"blocks.{parts[1]}"
-    if name.startswith("tok_embed"):
-        return "tok_embed"
-    if name.startswith("pos_embed"):
-        return "pos_embed"
-    if name.startswith("final_norm"):
+    if name.startswith("model.layers."):
+        parts = name.split(".")
+        if len(parts) >= 3:
+            return f"blocks.{parts[2]}"
+    if name.startswith("transformer.h."):
+        parts = name.split(".")
+        if len(parts) >= 3:
+            return f"blocks.{parts[2]}"
+    if name.startswith(("tok_emb", "model.embed_tokens", "transformer.wte")):
+        return "tok_emb"
+    if name.startswith(("pos_emb", "transformer.wpe")):
+        return "pos_emb"
+    if name.startswith(("final_norm", "model.norm", "transformer.ln_f")):
         return "final_norm"
-    if name.startswith("head"):
+    if name.startswith(("output_head", "head", "lm_head")):
         return "head"
     return "other"
 
 
+def _build_tensor_shard_map(directory: Path) -> dict[str, Path]:
+    """Map tensor key -> safetensors shard path for single-file and sharded checkpoints."""
+    directory = Path(directory)
+    index_path = directory / "model.safetensors.index.json"
+    if index_path.is_file() and not index_path.is_symlink():
+        raw = json.loads(index_path.read_text(encoding="utf-8"))
+        weight_map = raw.get("weight_map")
+        if isinstance(weight_map, dict) and weight_map:
+            mapping: dict[str, Path] = {}
+            for key, shard_name in weight_map.items():
+                shard_path = directory / str(shard_name)
+                if shard_path.is_symlink() or not shard_path.resolve().is_relative_to(directory.resolve()):
+                    raise ValueError(f"shard escapes checkpoint directory: {shard_name}")
+                mapping[str(key)] = shard_path
+            return mapping
+
+    single = directory / "model.safetensors"
+    shards = [single] if single.is_file() else sorted(
+        p for p in directory.glob("*.safetensors") if p.is_file() and not p.is_symlink()
+    )
+    mapping = {}
+    for shard in shards:
+        with safe_open(shard, framework="pt", device="cpu") as sf:
+            for key in sf.keys():
+                mapping[str(key)] = shard
+    return mapping
+
+
 def compare_checkpoints(parent_dir: Path, reference_dir: Path) -> dict[str, Any]:
-    """Compare two archive checkpoints one tensor at a time."""
+    """Compare two single-file or sharded SafeTensors checkpoints one tensor at a time."""
     parent_manifest = inspect_checkpoint(parent_dir)
     reference_manifest = inspect_checkpoint(reference_dir)
     parent_id = model_id(parent_manifest)
@@ -47,21 +84,31 @@ def compare_checkpoints(parent_dir: Path, reference_dir: Path) -> dict[str, Any]
     total_sq_parent = 0.0
     changed_count = 0
 
-    with safe_open(parent_dir / "model.safetensors", framework="pt", device="cpu") as parent_sf, safe_open(
-        reference_dir / "model.safetensors", framework="pt", device="cpu"
-    ) as ref_sf:
-        parent_keys = set(parent_sf.keys())
-        ref_keys = set(ref_sf.keys())
+    parent_map = _build_tensor_shard_map(parent_dir)
+    ref_map = _build_tensor_shard_map(reference_dir)
+    parent_keys = set(parent_map.keys())
+    ref_keys = set(ref_map.keys())
+
+    with ExitStack() as stack:
+        opened: dict[Path, Any] = {}
+
+        def _get_tensor(shard_path: Path, key: str) -> torch.Tensor:
+            sf = opened.get(shard_path)
+            if sf is None:
+                sf = stack.enter_context(safe_open(shard_path, framework="pt", device="cpu"))
+                opened[shard_path] = sf
+            return sf.get_tensor(key)
+
         for name in sorted(ref_keys - parent_keys):
-            t = ref_sf.get_tensor(name)
+            t = _get_tensor(ref_map[name], name)
             added.append({"dtype": str(t.dtype).removeprefix("torch."), "name": name, "shape": list(t.shape)})
         for name in sorted(parent_keys - ref_keys):
-            t = parent_sf.get_tensor(name)
+            t = _get_tensor(parent_map[name], name)
             removed.append({"dtype": str(t.dtype).removeprefix("torch."), "name": name, "shape": list(t.shape)})
 
         for name in sorted(parent_keys & ref_keys):
-            a = parent_sf.get_tensor(name)
-            b = ref_sf.get_tensor(name)
+            a = _get_tensor(parent_map[name], name)
+            b = _get_tensor(ref_map[name], name)
             a_dtype = str(a.dtype).removeprefix("torch.")
             b_dtype = str(b.dtype).removeprefix("torch.")
             if tuple(a.shape) != tuple(b.shape):
@@ -190,7 +237,12 @@ def _load_snapshot_tensor(workspace: Path, relpath: str) -> torch.Tensor:
         return sf.get_tensor(keys[0])
 
 
-def _token_ids_for_run(workspace: Path, model_relpath: str, prompt: str) -> tuple[str, list[int], list[str]]:
+def _token_ids_for_run(
+    workspace: Path,
+    model_relpath: str,
+    prompt: str,
+    prompt_mode: str = "auto",
+) -> tuple[str, list[int], list[str]]:
     model_dir = workspace / model_relpath
     manifest_path = model_dir / "manifest.json"
     if manifest_path.is_file():
@@ -202,8 +254,10 @@ def _token_ids_for_run(workspace: Path, model_relpath: str, prompt: str) -> tupl
     if str(arch).startswith("hf-"):
         from transformers import AutoTokenizer
 
+        from rexdbg.models.hf_causal import tokenize_hf_prompt
+
         tok = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True, trust_remote_code=False)
-        ids = [int(x) for x in tok.encode(prompt, add_special_tokens=True)]
+        ids, _, _ = tokenize_hf_prompt(tok, prompt, prompt_mode=prompt_mode)
         pieces = [str(tok.decode([i])) for i in ids]
         return str(arch), ids, pieces
 
@@ -237,9 +291,17 @@ def compare_runs(
     base_res = json.loads(base_run["result"]) if base_run.get("result") else None
     target_res = json.loads(target_run["result"]) if target_run.get("result") else None
 
-    base_arch, base_ids, base_pieces = _token_ids_for_run(workspace, base_model_relpath, base_req["prompt"])
+    base_arch, base_ids, base_pieces = _token_ids_for_run(
+        workspace,
+        base_model_relpath,
+        base_req["prompt"],
+        prompt_mode=str(base_req.get("prompt_mode") or "auto"),
+    )
     target_arch, target_ids, target_pieces = _token_ids_for_run(
-        workspace, target_model_relpath, target_req["prompt"]
+        workspace,
+        target_model_relpath,
+        target_req["prompt"],
+        prompt_mode=str(target_req.get("prompt_mode") or "auto"),
     )
 
     behaviour = {

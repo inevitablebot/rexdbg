@@ -208,10 +208,16 @@ def inspect_checkpoint(directory: Path, *, root: Path | None = None) -> dict[str
     }
 
 
-def open_checkpoint(directory: Path, *, root: Path | None = None) -> tuple[ArchiveAdapter | HFCausalAdapter, dict[str, Any]]:
+def open_checkpoint(
+    directory: Path,
+    *,
+    root: Path | None = None,
+    device: str | torch.device | None = None,
+) -> tuple[ArchiveAdapter | HFCausalAdapter, dict[str, Any]]:
     manifest = inspect_checkpoint(directory, root=root)
+    dev = torch.device(device) if device is not None else torch.device("cpu")
     if str(manifest.get("architecture") or "").startswith("hf-"):
-        return HFCausalAdapter(directory, manifest), manifest
+        return HFCausalAdapter(directory, manifest, device=dev), manifest
     raw_vocab = json.loads((directory / "vocab.json").read_text(encoding="utf-8"))
     vocab = _parse_vocab(raw_vocab)
     tensors = load_file(directory / "model.safetensors")
@@ -221,7 +227,7 @@ def open_checkpoint(directory: Path, *, root: Path | None = None) -> tuple[Archi
     if torch.equal(model.output_head.weight, model.tok_emb.weight):
         model.output_head.weight = model.tok_emb.weight
     model.eval()
-    return ArchiveAdapter(model, vocab), manifest
+    return ArchiveAdapter(model, vocab, device=dev), manifest
 
 
 def validate_prompt_for_checkpoint(

@@ -269,8 +269,15 @@ const TensorBlockNode = memo(({ data, selected }: NodeProps<Node<BoundaryNodeDat
   const toggleDisabledTarget = useDebuggerStore((s) => s.toggleDisabledTarget)
   const toggleBreakpoint = useDebuggerStore((s) => s.toggleBreakpoint)
   const toggleBlockCollapse = useDebuggerStore((s) => s.toggleBlockCollapse)
+  const graphDiffMap = useDebuggerStore((s) => s.graphDiffMap)
 
   const nodeId = data.label
+  const diffVal = graphDiffMap[nodeId]
+  const diffMax = useMemo(() => {
+    const vals = Object.values(graphDiffMap)
+    return vals.length ? Math.max(1e-6, ...vals.map((v) => Math.abs(v))) : 1
+  }, [graphDiffMap])
+  const diffIntensity = diffVal !== undefined ? Math.min(1, Math.abs(diffVal) / diffMax) : 0
   const live = session?.live ?? true
   const runtimeMap = useMemo(() => {
     if (!session) return {}
@@ -302,6 +309,14 @@ const TensorBlockNode = memo(({ data, selected }: NodeProps<Node<BoundaryNodeDat
     <div
       className={`tensor-block ${kindClass} ${selected ? 'selected' : ''} ${statusClass} ${isDisabled ? 'is-bypassed' : ''} ${isPassthrough ? 'is-passthrough' : ''}`}
       data-testid={`graph-node-${nodeId}`}
+      style={
+        diffVal !== undefined
+          ? {
+              borderColor: `rgba(248, 113, 113, ${0.45 + 0.55 * diffIntensity})`,
+              boxShadow: `3px 3px 0 #1f0d12, 0 0 ${10 + 16 * diffIntensity}px rgba(239, 68, 68, ${0.2 + 0.5 * diffIntensity})`,
+            }
+          : undefined
+      }
     >
       <Handle
         type="target"
@@ -355,6 +370,16 @@ const TensorBlockNode = memo(({ data, selected }: NodeProps<Node<BoundaryNodeDat
             {rt?.edited && <span className="pill purple" style={{ padding: '1px 5px', fontSize: 9 }}>EDITED</span>}
             {isDisabled && <span className="pill warn" style={{ padding: '1px 5px', fontSize: 9 }}>OFF</span>}
             {!isDisabled && isPassthrough && <span className="pill purple" style={{ padding: '1px 5px', fontSize: 9 }}>SKIP</span>}
+            {diffVal !== undefined && (
+              <span
+                className="pill danger mono"
+                data-testid={`diff-badge-${nodeId}`}
+                style={{ padding: '1px 4px', fontSize: 8.5 }}
+                title={`Attribution / diff score: ${diffVal.toFixed(4)}`}
+              >
+                Δ{diffVal.toFixed(2)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -419,6 +444,8 @@ export function ExecutionGraph() {
   const modelGraph = useDebuggerStore((s) => s.modelGraph)
   const collapsedBlocks = useDebuggerStore((s) => s.collapsedBlocks)
   const disabledTargets = useDebuggerStore((s) => s.disabledTargets)
+  const graphDiffMap = useDebuggerStore((s) => s.graphDiffMap)
+  const setGraphDiffMap = useDebuggerStore((s) => s.setGraphDiffMap)
   const inbox = useDebuggerStore((s) => s.inbox)
   const importingModel = useDebuggerStore((s) => s.importingModel)
   const selectedNode = useDebuggerStore((s) => s.session?.selectedNode)
@@ -565,32 +592,7 @@ export function ExecutionGraph() {
         },
       })
 
-      const positions: Record<string, { x: number; y: number; tp?: Position; sp?: Position }> = {
-        [`${blockId}.ln1`]: { x: computeX, y: chassisY + 56 },
-        [`${blockId}.qkv`]: { x: computeX, y: chassisY + 148 },
-        [`${blockId}.probs`]: { x: computeX, y: chassisY + 240 },
-        [`${blockId}.attn`]: { x: computeX, y: chassisY + 332 },
-        [`${blockId}.res1`]: { x: rootX, y: chassisY + 332 },
-        [`${blockId}.ln2`]: { x: computeX, y: chassisY + 432 },
-        [`${blockId}.expand`]: { x: computeX + 180, y: chassisY + 432 },
-        [`${blockId}.mlp`]: { x: computeX + 180, y: chassisY + 522 },
-        [`${blockId}.out`]: { x: rootX, y: chassisY + 468 },
-      }
-
-      // Keep clean 2-column non-overlapping positions inside chassis
-      const lanePos: Record<string, { x: number; y: number }> = {
-        [`${blockId}.ln1`]: { x: computeX, y: chassisY + 54 },
-        [`${blockId}.qkv`]: { x: computeX, y: chassisY + 142 },
-        [`${blockId}.probs`]: { x: computeX, y: chassisY + 230 },
-        [`${blockId}.attn`]: { x: computeX, y: chassisY + 318 },
-        [`${blockId}.res1`]: { x: rootX, y: chassisY + 230 },
-        [`${blockId}.ln2`]: { x: computeX, y: chassisY + 412 },
-        [`${blockId}.expand`]: { x: computeX, y: chassisY + 500 },
-        [`${blockId}.mlp`]: { x: rootX, y: chassisY + 412 },
-        [`${blockId}.out`]: { x: rootX, y: chassisY + 500 },
-      }
-
-      // Even cleaner top-down 2-column flow: Attention down center-right, MLP flows down right, Residual stream straight down left!
+      // Top-down 3-lane flow: Residual stream down left, Attention down center, MLP down right
       const cleanGrid: Record<string, { x: number; y: number }> = {
         [`${blockId}.ln1`]: { x: 300, y: chassisY + 56 },
         [`${blockId}.qkv`]: { x: 300, y: chassisY + 148 },
@@ -609,8 +611,6 @@ export function ExecutionGraph() {
         ...nodesOut[chIdx],
         style: { width: 715, height: 618 },
       }
-      void positions
-      void lanePos
 
       for (const ch of children) {
         const pt = cleanGrid[ch.id] ?? { x: computeX, y: chassisY + 60 }
@@ -786,6 +786,7 @@ export function ExecutionGraph() {
   }
 
   const archSpec = modelGraph.capabilities?.arch_spec
+  const diffNodeCount = Object.keys(graphDiffMap).length
 
   return (
     <div
@@ -793,6 +794,35 @@ export function ExecutionGraph() {
       style={{ position: 'relative', flex: 1, width: '100%', height: '100%' }}
       data-testid="execution-graph"
     >
+      {diffNodeCount > 0 && (
+        <div
+          data-testid="graph-diff-overlay-bar"
+          style={{
+            position: 'absolute',
+            right: 12,
+            top: 12,
+            zIndex: 9,
+            background: 'rgba(30, 12, 18, 0.92)',
+            border: '1px solid rgba(248, 113, 113, 0.55)',
+            borderRadius: 7,
+            padding: '4px 9px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 10.5,
+            color: '#fecaca',
+          }}
+        >
+          <span className="mono">Diff Overlay: {diffNodeCount} node(s)</span>
+          <button
+            data-testid="btn-clear-diff-overlay"
+            style={{ fontSize: 10, padding: '1px 7px' }}
+            onClick={() => setGraphDiffMap({})}
+          >
+            Clear
+          </button>
+        </div>
+      )}
       {archSpec && (
         <div
           data-testid="graph-arch-banner"

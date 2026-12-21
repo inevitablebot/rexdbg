@@ -444,9 +444,8 @@ def test_hf_export_baked_weights_and_bypass_parity(tmp_path: Path, kind: str):
             # Residual outputs in targeted layers stay orthogonal to unit steering vector
             proj_b0 = float((res_vals["blocks.0.out"][0, -1].float() @ vec).abs().item())
             assert proj_b0 < 1e-4
-            if kind in ("gpt2", "llama"):
-                cos = float(torch.nn.functional.cosine_similarity(rt_logits, bk_logits, dim=0).item())
-                assert cos > 0.999
+            cos = float(torch.nn.functional.cosine_similarity(rt_logits, bk_logits, dim=0).item())
+            assert cos > 0.999
         finally:
             ad_exp.close()
 

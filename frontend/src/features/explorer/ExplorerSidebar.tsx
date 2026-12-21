@@ -41,12 +41,16 @@ export function ExplorerSidebar() {
     steeringAlpha,
     steeringMode,
     steeringScope,
+    steeringSurgery,
+    steeringUseSubspace,
     selectedModelId,
     modelGraph,
     collapsedBlocks,
     disabledTargets,
     leftPaneOpen,
     breakpoints,
+    referenceRunId,
+    setReferenceRunId,
     captureMode,
     selectedCaptureNodes,
     session,
@@ -62,16 +66,21 @@ export function ExplorerSidebar() {
     toggleBlockBreakpoints,
     toggleBreakpoint,
     setBreakpointThreshold,
+    updateBreakpoint,
     toggleCaptureNode,
     selectNode,
     loadRunOffline,
     replayRun,
     setActiveBranchId,
+    activeDeltaBranchId,
+    setActiveDeltaBranchId,
     setBranchDrawerOpen,
     setSteeringVectorId,
     setSteeringAlpha,
     setSteeringMode,
     setSteeringScope,
+    setSteeringSurgery,
+    setSteeringUseSubspace,
     clearSteering,
     calibrateSteeringDirection,
     exportActiveHFModel,
@@ -88,6 +97,9 @@ export function ExplorerSidebar() {
   const [promptsBText, setPromptsBText] = useState(
     'How do I sort a Python list?\nExplain how HTTP servers serve static files\nWhat is the difference between RAM and cache?',
   )
+  const [promptsCText, setPromptsCText] = useState('')
+  const [calibMethod, setCalibMethod] = useState<'mean_diff' | 'svd' | 'biprojected'>('mean_diff')
+  const [calibRank, setCalibRank] = useState(2)
   const [calibLayerChoice, setCalibLayerChoice] = useState<string>('auto')
 
   const toggleCard = (key: string) =>
@@ -350,6 +362,27 @@ export function ExplorerSidebar() {
 
         {!collapsedCards.tree && (
           <>
+            {runs.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 6 }}>
+                <span className="muted" style={{ fontSize: 9, whiteSpace: 'nowrap' }} title="Optional baseline run for differential watchpoints (ΔL2≥ / cos≤)">
+                  Diff Ref:
+                </span>
+                <select
+                  aria-label="Differential reference run"
+                  data-testid="select-reference-run"
+                  value={referenceRunId ?? ''}
+                  onChange={(e) => setReferenceRunId(e.target.value || null)}
+                  style={{ flex: 1, fontSize: 10, padding: '2px 5px', minWidth: 0 }}
+                >
+                  <option value="">None (differential off)</option>
+                  {runs.filter((r) => r.state === 'complete').slice(0, 20).map((r) => (
+                    <option key={r.run_id} value={r.run_id}>
+                      {r.run_id.slice(0, 8)} · {(r.request?.prompt ?? '').slice(0, 28)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
               <div style={{ position: 'relative', flex: 1 }}>
                 <Search size={12} style={{ position: 'absolute', left: 7, top: 7, color: 'var(--text-muted)' }} />
@@ -511,9 +544,10 @@ export function ExplorerSidebar() {
                               />
                             </div>
                             {hasBp && (
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 6px 4px 18px' }}>
-                                <span className="muted" style={{ fontSize: 10 }}>min L2:</span>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, padding: '2px 6px 4px 18px' }}>
+                                <span className="muted" style={{ fontSize: 9 }}>L2≥</span>
                                 <input
+                                  aria-label={`min L2 for ${node.id}`}
                                   type="number"
                                   min={0}
                                   step={0.5}
@@ -523,8 +557,76 @@ export function ExplorerSidebar() {
                                     const val = e.target.value === '' ? null : Number(e.target.value)
                                     setBreakpointThreshold(node.id, val !== null && Number.isFinite(val) ? val : null)
                                   }}
-                                  style={{ width: 64, padding: '2px 4px', fontSize: 10 }}
+                                  style={{ width: 46, padding: '1px 3px', fontSize: 9 }}
                                 />
+                                <span className="muted" style={{ fontSize: 9 }}>Ref≥</span>
+                                <input
+                                  aria-label={`min refusal probability for ${node.id}`}
+                                  type="number"
+                                  min={0}
+                                  max={1}
+                                  step={0.05}
+                                  placeholder="—"
+                                  value={bpSpec.min_refusal_prob ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Number(e.target.value)
+                                    updateBreakpoint(node.id, { min_refusal_prob: val !== null && Number.isFinite(val) ? val : null })
+                                  }}
+                                  style={{ width: 42, padding: '1px 3px', fontSize: 9 }}
+                                />
+                                <span className="muted" style={{ fontSize: 9 }}>H≥</span>
+                                <input
+                                  aria-label={`min entropy for ${node.id}`}
+                                  type="number"
+                                  min={0}
+                                  step={0.2}
+                                  placeholder="—"
+                                  value={bpSpec.min_entropy ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Number(e.target.value)
+                                    updateBreakpoint(node.id, { min_entropy: val !== null && Number.isFinite(val) ? val : null })
+                                  }}
+                                  style={{ width: 40, padding: '1px 3px', fontSize: 9 }}
+                                />
+                                <span className="muted" style={{ fontSize: 9 }} title="Differential L2 distance vs Diff Ref Run">ΔL2≥</span>
+                                <input
+                                  aria-label={`min delta L2 for ${node.id}`}
+                                  data-testid={`bp-delta-l2-${node.id}`}
+                                  type="number"
+                                  min={0}
+                                  step={0.5}
+                                  placeholder="—"
+                                  value={bpSpec.min_delta_l2 ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Number(e.target.value)
+                                    updateBreakpoint(node.id, { min_delta_l2: val !== null && Number.isFinite(val) ? val : null })
+                                  }}
+                                  style={{ width: 42, padding: '1px 3px', fontSize: 9 }}
+                                />
+                                <span className="muted" style={{ fontSize: 9 }} title="Maximum cosine similarity vs Diff Ref Run">cos≤</span>
+                                <input
+                                  aria-label={`max cosine for ${node.id}`}
+                                  data-testid={`bp-max-cos-${node.id}`}
+                                  type="number"
+                                  min={-1}
+                                  max={1}
+                                  step={0.05}
+                                  placeholder="—"
+                                  value={bpSpec.max_cosine ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Number(e.target.value)
+                                    updateBreakpoint(node.id, { max_cosine: val !== null && Number.isFinite(val) ? val : null })
+                                  }}
+                                  style={{ width: 42, padding: '1px 3px', fontSize: 9 }}
+                                />
+                                <label style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 9 }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(bpSpec.on_nonfinite)}
+                                    onChange={(e) => updateBreakpoint(node.id, { on_nonfinite: e.target.checked })}
+                                  />
+                                  NaN
+                                </label>
                               </div>
                             )}
                           </div>
@@ -562,6 +664,24 @@ export function ExplorerSidebar() {
 
         {!collapsedCards.steering && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11 }}>
+            {selectedModel && selectedModel.architecture === 'archive-v1' && (
+              <div className="inline-hint-warn" data-testid="archive-vocab-warning">
+                <span>
+                  <strong>{selectedModel.name}</strong> uses a <strong>{selectedModel.config.vocab}-word</strong> synthetic vocabulary — English calibration prompts will fail with <code>UNKNOWN_TOKEN</code>.
+                </span>
+                {models.some((m) => m.architecture.startsWith('hf-')) && (
+                  <button
+                    style={{ fontSize: 10, padding: '2px 7px', alignSelf: 'flex-start' }}
+                    onClick={() => {
+                      const hf = models.find((m) => m.architecture === 'hf-qwen2') ?? models.find((m) => m.architecture.startsWith('hf-'))
+                      if (hf) void selectModel(hf.id)
+                    }}
+                  >
+                    Switch to HF Model
+                  </button>
+                )}
+              </div>
+            )}
             <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span className="muted" style={{ fontSize: 10 }}>Set A (target trait / behavior, 1 per line)</span>
               <textarea
@@ -586,6 +706,51 @@ export function ExplorerSidebar() {
                 style={{ fontSize: 10, resize: 'vertical', padding: '4px 6px' }}
               />
             </label>
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <select
+                aria-label="Calibration method"
+                data-testid="select-calib-method"
+                value={calibMethod}
+                onChange={(e) => setCalibMethod(e.target.value as 'mean_diff' | 'svd' | 'biprojected')}
+                disabled={calibratingSteering}
+                style={{ flex: 1, fontSize: 10 }}
+                title="Global Mean-Diff preserves standard answer-all calibration; SVD extracts a rank-k subspace; Biprojected protects Set C."
+              >
+                <option value="mean_diff">Global Mean-Diff</option>
+                <option value="svd">SVD Subspace (rank-k)</option>
+                <option value="biprojected">Biprojected (Protect C)</option>
+              </select>
+              {calibMethod === 'svd' && (
+                <input
+                  aria-label="Subspace rank k"
+                  data-testid="input-calib-rank"
+                  type="number"
+                  min={1}
+                  max={16}
+                  value={calibRank}
+                  onChange={(e) => setCalibRank(Math.max(1, Math.min(16, Number(e.target.value) || 1)))}
+                  style={{ width: 44, fontSize: 10, padding: '3px 4px' }}
+                  title="SVD subspace rank k"
+                />
+              )}
+            </div>
+            {(calibMethod === 'biprojected' || calibMethod === 'svd') && (
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span className="muted" style={{ fontSize: 10 }}>
+                  Set C (protected trait, {calibMethod === 'biprojected' ? 'required' : 'optional'}, 1 per line)
+                </span>
+                <textarea
+                  data-testid="steer-prompts-c"
+                  rows={2}
+                  value={promptsCText}
+                  onChange={(e) => setPromptsCText(e.target.value)}
+                  disabled={calibratingSteering}
+                  placeholder="Prompts whose behavior/refusal should stay protected..."
+                  className="mono"
+                  style={{ fontSize: 10, resize: 'vertical', padding: '4px 6px' }}
+                />
+              </label>
+            )}
             <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
               <select
                 aria-label="Calibration layer"
@@ -613,8 +778,16 @@ export function ExplorerSidebar() {
                 onClick={() => {
                   const promptsA = promptsAText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
                   const promptsB = promptsBText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+                  const promptsProtect = promptsCText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
                   const layer = calibLayerChoice === 'auto' ? null : Number(calibLayerChoice)
-                  void calibrateSteeringDirection({ promptsA, promptsB, layer })
+                  void calibrateSteeringDirection({
+                    promptsA,
+                    promptsB,
+                    promptsProtect,
+                    layer,
+                    method: calibMethod,
+                    rank: calibMethod === 'svd' ? calibRank : 1,
+                  })
                 }}
               >
                 {calibratingSteering ? 'Calibrating...' : 'Calibrate'}
@@ -638,7 +811,13 @@ export function ExplorerSidebar() {
                 </select>
                 {activeSteeringVec && (
                   <div className="mono muted" style={{ fontSize: 9 }}>
-                    proj A={activeSteeringVec.mean_proj_a.toFixed(1)} vs B={activeSteeringVec.mean_proj_b.toFixed(1)} ({activeSteeringVec.prompt_count_a}+{activeSteeringVec.prompt_count_b} prompts)
+                    {activeSteeringVec.method ?? 'mean_diff'}
+                    {(activeSteeringVec.rank ?? 1) > 1 ? ` k=${activeSteeringVec.rank}` : ''}
+                    {' · '}proj A={activeSteeringVec.mean_proj_a.toFixed(1)} vs B={activeSteeringVec.mean_proj_b.toFixed(1)}
+                    {activeSteeringVec.stable_rank !== undefined ? ` · srank=${activeSteeringVec.stable_rank.toFixed(2)}` : ''}
+                    {activeSteeringVec.cosine_to_protect !== null && activeSteeringVec.cosine_to_protect !== undefined
+                      ? ` · cos(A,C)=${activeSteeringVec.cosine_to_protect.toFixed(2)}`
+                      : ''}
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 5 }}>
@@ -663,6 +842,29 @@ export function ExplorerSidebar() {
                     <option value="late">Late half</option>
                     <option value="calib">Calib layer only</option>
                   </select>
+                </div>
+                <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                  <select
+                    aria-label="Export surgery mode"
+                    data-testid="select-steering-surgery"
+                    value={steeringSurgery}
+                    onChange={(e) => setSteeringSurgery(e.target.value as 'standard' | 'norm_preserving')}
+                    style={{ flex: 1, fontSize: 10 }}
+                    title="Norm-preserving rescales rows/cols after orthogonalization to preserve weight norms during export"
+                  >
+                    <option value="standard">Surgery: Standard</option>
+                    <option value="norm_preserving">Surgery: Norm-Preserving</option>
+                  </select>
+                  {activeSteeringVec && (activeSteeringVec.rank ?? 1) > 1 && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 3, fontSize: 9, whiteSpace: 'nowrap' }}>
+                      <input
+                        type="checkbox"
+                        checked={steeringUseSubspace}
+                        onChange={(e) => setSteeringUseSubspace(e.target.checked)}
+                      />
+                      Subspace k={activeSteeringVec.rank}
+                    </label>
+                  )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="mono" style={{ fontSize: 10, minWidth: 46 }}>
@@ -748,31 +950,61 @@ export function ExplorerSidebar() {
             New
           </button>
         </div>
-        {!collapsedCards.branches &&
-          (branches.length === 0 ? (
-            <div className="muted" style={{ fontSize: 11 }}>No branches yet.</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 120, overflowY: 'auto' }}>
-              {branches.slice(0, 8).map((b) => (
-                <div
-                  key={b.id}
-                  className="tree-row"
-                  style={{ fontSize: 11 }}
-                  onClick={() => {
-                    if (b.state === 'ready') {
-                      setActiveBranchId(b.id)
-                      setBranchDrawerOpen(true)
-                    }
-                  }}
+        {!collapsedCards.branches && (
+          <>
+            {activeDeltaBranchId && (
+              <div
+                data-testid="sidebar-active-delta-pill"
+                className="mono"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  marginBottom: 6,
+                  padding: '4px 7px',
+                  borderRadius: 5,
+                  background: 'rgba(139, 92, 246, 0.16)',
+                  border: '1px solid rgba(167, 139, 250, 0.4)',
+                  fontSize: 10,
+                  color: '#ddd6fe',
+                }}
+              >
+                <span>Mounted: {activeDeltaBranchId}</span>
+                <button
+                  style={{ fontSize: 9, padding: '1px 5px' }}
+                  onClick={() => setActiveDeltaBranchId(null)}
                 >
-                  <span className="mono">{b.spec.operation.replace('archive_', '')} {b.spec.block !== null && b.spec.block !== undefined ? `b${b.spec.block}` : ''}</span>
-                  <span className={`pill ${b.state === 'ready' ? 'ok' : b.state === 'failed' ? 'danger' : 'accent'}`}>
-                    {b.result ? 'saved' : b.state}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
+                  Unmount
+                </button>
+              </div>
+            )}
+            {branches.length === 0 ? (
+              <div className="muted" style={{ fontSize: 11 }}>No branches yet.</div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 120, overflowY: 'auto' }}>
+                {branches.slice(0, 8).map((b) => (
+                  <div
+                    key={b.id}
+                    className="tree-row"
+                    style={{ fontSize: 11 }}
+                    onClick={() => {
+                      if (b.state === 'ready') {
+                        setActiveBranchId(b.id)
+                        setBranchDrawerOpen(true)
+                      }
+                    }}
+                  >
+                    <span className="mono">{b.spec.operation.replace('archive_', '')} {b.spec.block !== null && b.spec.block !== undefined ? `b${b.spec.block}` : ''}</span>
+                    <span className={`pill ${b.state === 'ready' ? 'ok' : b.state === 'failed' ? 'danger' : 'accent'}`}>
+                      {b.result ? 'saved' : b.state}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* Run History */}

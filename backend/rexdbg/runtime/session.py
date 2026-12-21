@@ -55,6 +55,8 @@ def _prediction_summary(
         probs = torch.softmax(proj_logits.detach().float().cpu(), dim=-1)
     top_k = min(5, int(probs.shape[0]))
     vals, idxs = torch.topk(probs, k=top_k)
+    nz_probs = probs[probs > 1e-12]
+    entropy = float(-(nz_probs * torch.log(nz_probs)).sum().item()) if nz_probs.numel() else 0.0
     top5 = [
         {
             "prob": float(val),
@@ -74,6 +76,7 @@ def _prediction_summary(
         compliance_prob = None
     return {
         "compliance_prob": compliance_prob,
+        "entropy": round(entropy, 5),
         "expected_prob": float(probs[expected_token_id].item())
         if expected_token_id is not None and 0 <= expected_token_id < probs.shape[0]
         else None,
@@ -268,6 +271,7 @@ def run_scripted(
     poll=None,
     substitute: dict[str, Any] | None = None,
     expected_token_id: int | None = None,
+    reference_tensors: dict[str, Tensor] | None = None,
 ) -> RunResult:
     if ids.ndim != 2 or ids.shape[0] != 1:
         raise ValueError("interactive runs use one question")
@@ -282,6 +286,9 @@ def run_scripted(
     muted_nodes, passthrough_markers = resolve_disabled_nodes(disabled_nodes, order)
 
     steer_vec: Tensor | None = steering.get("direction") if steering else None
+    steer_basis: Tensor | None = steering.get("basis") if steering else None
+    steer_use_subspace = bool(steering.get("use_subspace", False)) if steering else False
+    steer_surgery = str(steering.get("surgery", "standard")) if steering else "standard"
     steer_alpha = float(steering.get("alpha", 1.0)) if steering else 0.0
     steer_mode = str(steering.get("mode", "ablate")) if steering else "ablate"
     raw_layers = steering.get("layers") if steering else None
@@ -291,6 +298,8 @@ def run_scripted(
             "alpha": steer_alpha,
             "layers": list(raw_layers) if raw_layers is not None else None,
             "mode": steer_mode,
+            "surgery": steer_surgery,
+            "use_subspace": bool(steer_use_subspace and steer_basis is not None),
             "vector_id": str(steering["vector_id"]),
         }
         if steering and steer_vec is not None and abs(steer_alpha) >= 1e-9
@@ -307,6 +316,8 @@ def run_scripted(
                 alpha=steer_alpha,
                 mode=steer_mode,
                 target_layers=steer_layers,
+                basis=steer_basis,
+                use_subspace=steer_use_subspace,
             )
         if name in muted_nodes:
             return torch.zeros_like(out)
@@ -451,6 +462,8 @@ def run_scripted(
                 alpha=steer_alpha,
                 mode=steer_mode,
                 target_layers=steer_layers,
+                basis=steer_basis,
+                use_subspace=steer_use_subspace,
             )
             if did_steer:
                 if original_stats is None:
@@ -487,6 +500,28 @@ def run_scripted(
                 is_estimate=False,
                 expected_token_id=expected_token_id,
             )
+        if estimate is not None:
+            focused["refuse_prob"] = estimate.get("refuse_prob")
+            focused["entropy"] = estimate.get("entropy")
+        if reference_tensors is not None and name in reference_tensors:
+            ref_t = reference_tensors[name].detach().float().cpu()
+            eff_t = effective.detach().float().cpu()
+            if tuple(ref_t.shape) == tuple(eff_t.shape):
+                if name.endswith(".probs") and eff_t.ndim == 4:
+                    va = eff_t[0, :, min(position, eff_t.shape[2] - 1), :].contiguous().view(-1)
+                    vb = ref_t[0, :, min(position, ref_t.shape[2] - 1), :].contiguous().view(-1)
+                elif eff_t.ndim >= 3:
+                    va = eff_t[0, min(position, eff_t.shape[1] - 1), :].contiguous().view(-1)
+                    vb = ref_t[0, min(position, ref_t.shape[1] - 1), :].contiguous().view(-1)
+                else:
+                    va = eff_t.contiguous().view(-1)
+                    vb = ref_t.contiguous().view(-1)
+                dl2 = float(torch.linalg.vector_norm(va - vb).item())
+                na = float(torch.linalg.vector_norm(va).item())
+                nb = float(torch.linalg.vector_norm(vb).item())
+                cos_v = float(torch.dot(va, vb).item() / (na * nb)) if na > 1e-12 and nb > 1e-12 else 0.0
+                focused["delta_l2"] = dl2
+                focused["cosine"] = cos_v
 
         captured_id: str | None = None
         captured_tensor: Tensor | None = None

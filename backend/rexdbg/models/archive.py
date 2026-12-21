@@ -227,7 +227,7 @@ def build_graph(
                 "residual_type": "Pre-LN Residual (x + Δ)",
                 "rope_theta": None,
             }
-        elif param_style in ("llama", "qwen2"):
+        elif param_style in ("llama", "mistral", "qwen2", "qwen3", "gemma", "gemma2", "gemma3_text", "phi3", "deepseek_v2", "deepseek_v3", "olmo", "olmo2"):
             resolved_spec = {
                 "activation": "SiLU (SwiGLU)",
                 "attn_type": f"RoPE Attn ({config.heads}H)",
@@ -277,7 +277,7 @@ def build_graph(
         embed_params = ["transformer.wte.weight", "transformer.wpe.weight"]
         final_params = ["transformer.ln_f.weight", "transformer.ln_f.bias"]
         head_params = ["lm_head.weight"]
-    elif param_style in ("llama", "qwen2"):
+    elif param_style in ("llama", "mistral", "qwen2", "qwen3"):
         embed_params = ["model.embed_tokens.weight"]
         final_params = ["model.norm.weight"]
         head_params = ["lm_head.weight"]
@@ -323,10 +323,10 @@ def build_graph(
     probs_detail = f"Causal Softmax(Q·Kᵀ/√{head_dim}) [{attn_head_tag}]{rope_note}"
     expand_detail = (
         f"silu(gate_proj(x)) ⊙ up_proj(x) → [1, T, {config.ff}]"
-        if "SwiGLU" in activation or param_style in ("llama", "qwen2")
+        if "SwiGLU" in activation or param_style in ("llama", "mistral", "qwen2", "qwen3")
         else f"{activation} → [1, T, {config.ff}]"
     )
-    if param_style in ("llama", "qwen2"):
+    if param_style in ("llama", "mistral", "qwen2", "qwen3"):
         attn_op_label = "o_proj (Attn)"
         mlp_op_label = "down_proj (MLP)"
     elif param_style == "gpt2":
@@ -365,7 +365,7 @@ def build_graph(
                 "mlp": ([f"{hp}.mlp.c_proj.weight", f"{hp}.mlp.c_proj.bias"], [f"{prefix}.expand"], [1, None, config.width]),
                 "out": ([], [f"{prefix}.res1", f"{prefix}.mlp"], [1, None, config.width]),
             }
-        elif param_style in ("llama", "qwen2"):
+        elif param_style in ("llama", "mistral", "qwen2", "qwen3", "gemma", "gemma2", "gemma3_text", "phi3", "deepseek_v2", "deepseek_v3", "olmo", "olmo2"):
             hp = f"model.layers.{i}"
             params_map = {
                 "ln1": ([f"{hp}.input_layernorm.weight"], [prev], [1, None, config.width]),

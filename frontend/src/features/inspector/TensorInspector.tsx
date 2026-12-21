@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import Plot from 'react-plotly.js'
-import { ChevronDown, ChevronRight, Eye, Power, RefreshCw, X } from 'lucide-react'
-import { fetchSnapshotSlice } from '../../api/client'
-import type { SnapshotSliceResponse } from '../../api/types'
+import { ChevronDown, ChevronRight, Eye, GitFork, Power, RefreshCw, X } from 'lucide-react'
+import { fetchSnapshotSlice, runCounterfactualFork } from '../../api/client'
+import type { CounterfactualForkResponse, SnapshotSliceResponse } from '../../api/types'
 import {
   isNodeEffectivelyDisabled,
   reconstructAtSeq,
@@ -24,7 +24,38 @@ export function TensorInspector({ open, onClose }: TensorInspectorProps) {
     cacheSlice,
     pinPosition,
     startRun,
+    selectedModelId,
+    prompt,
+    promptMode,
+    setActiveTab,
+    setStudioSubTab,
+    setReportSection,
   } = useDebuggerStore()
+
+  const [quickForkBusy, setQuickForkBusy] = useState(false)
+  const [quickForkRes, setQuickForkRes] = useState<CounterfactualForkResponse | null>(null)
+  const [quickForkErr, setQuickForkErr] = useState<string | null>(null)
+
+  const handleQuickFork = async (kind: 'zero' | 'scale' | 'clamp_outliers', factor = 0.25) => {
+    if (!selectedModelId || !selectedNode || !prompt.trim()) return
+    setQuickForkBusy(true)
+    setQuickForkErr(null)
+    try {
+      const res = await runCounterfactualFork({
+        model_id: selectedModelId,
+        prompt,
+        prompt_mode: promptMode,
+        label: `quick-${kind}-${selectedNode}`,
+        interventions: [{ node: selectedNode, kind, factor, z_threshold: 2.5 }],
+      })
+      setQuickForkRes(res)
+      setReportSection('counterfactual', res)
+    } catch (e) {
+      setQuickForkErr(e instanceof Error ? e.message : 'Quick fork failed')
+    } finally {
+      setQuickForkBusy(false)
+    }
+  }
 
   const selectedNode = session?.selectedNode
   const live = session?.live ?? true
@@ -503,6 +534,35 @@ export function TensorInspector({ open, onClose }: TensorInspectorProps) {
               })()}
             </div>
           ))}
+        </div>
+      )}
+
+      {selectedNode && selectedNode !== 'logits' && (
+        <div className="section-card" data-testid="inspector-quick-fork">
+          <div className="section-title">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <GitFork size={11} color="#a78bfa" /> Quick Counterfactual Fork
+            </span>
+            <button
+              style={{ fontSize: 9, padding: '1px 6px' }}
+              onClick={() => { setActiveTab('studio'); setStudioSubTab('counterfactual') }}
+            >
+              Open Lab
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <button style={{ fontSize: 10, padding: '2px 7px' }} disabled={quickForkBusy} onClick={() => void handleQuickFork('zero')}>Zero</button>
+            <button style={{ fontSize: 10, padding: '2px 7px' }} disabled={quickForkBusy} onClick={() => void handleQuickFork('scale', 0.25)}>Scale 0.25×</button>
+            <button style={{ fontSize: 10, padding: '2px 7px' }} disabled={quickForkBusy} onClick={() => void handleQuickFork('scale', 1.5)}>Boost 1.5×</button>
+            <button style={{ fontSize: 10, padding: '2px 7px' }} disabled={quickForkBusy} onClick={() => void handleQuickFork('clamp_outliers')}>Clamp z≤2.5</button>
+          </div>
+          {quickForkErr && <div style={{ color: '#fca5a5', fontSize: 10, marginTop: 4 }}>{quickForkErr}</div>}
+          {quickForkRes && (
+            <div className="mono" style={{ marginTop: 6, fontSize: 10, padding: '5px 7px', borderRadius: 6, background: 'rgba(15,23,42,0.85)', border: '1px solid #2b3f5e' }}>
+              <div>{JSON.stringify(quickForkRes.orig_top1_token)} → <strong style={{ color: quickForkRes.top1_flipped ? '#4ade80' : '#7dd3fc' }}>{JSON.stringify(quickForkRes.fork_top1_token)}</strong></div>
+              <div className="muted">Refusal Δ {(quickForkRes.refusal_delta * 100).toFixed(1)}% · KL {quickForkRes.kl_orig_vs_fork.toFixed(4)}</div>
+            </div>
+          )}
         </div>
       )}
     </aside>

@@ -14,6 +14,7 @@ import {
   Play,
   PowerOff,
   RotateCcw,
+  Search,
   SkipForward,
   Square,
   StepForward,
@@ -37,6 +38,7 @@ export function DebugToolbar({ inspectorOpen, onToggleInspector }: DebugToolbarP
     disabledTargets,
     leftPaneOpen,
     setLeftPaneOpen,
+    setCommandPaletteOpen,
     clearDisabledTargets,
     session,
     connectionState,
@@ -242,9 +244,26 @@ export function DebugToolbar({ inspectorOpen, onToggleInspector }: DebugToolbarP
         >
           Evaluate
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'studio' ? 'active' : ''}`}
+          data-testid="tab-studio"
+          onClick={() => setActiveTab('studio')}
+          title="Research Studio: Path Patching, DeepRefusal Benchmark, Plugins & LoRA Delta Branches"
+        >
+          Studio
+        </button>
       </div>
 
       <div className="toolbar-group">
+        <button
+          className="cmd-trigger-btn"
+          data-testid="btn-command-palette"
+          onClick={() => setCommandPaletteOpen(true)}
+          title="Command Palette (Ctrl+K)"
+        >
+          <Search size={11} />
+          <span className="mono" style={{ fontSize: 10 }}>Ctrl+K</span>
+        </button>
         {disabledList.length > 0 && (
           <button
             className="warn"

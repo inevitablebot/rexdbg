@@ -1,4 +1,4 @@
-"""Read-only HuggingFace causal LM adapter (GPT-2, Llama, Qwen2) for local inspection."""
+"""Read-only HuggingFace causal LM adapter (GPT-2, Llama, Mistral, Qwen2/3, Gemma1-3, Phi3, DeepSeek V2/3)."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,21 @@ from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 from rexdbg.hashing import sha256_bytes, sha256_json
 from rexdbg.models.archive import ArchiveConfig, Boundary, build_graph
 
-SUPPORTED_HF_MODEL_TYPES = ("gpt2", "llama", "qwen2")
+SUPPORTED_HF_MODEL_TYPES = (
+    "gpt2",
+    "llama",
+    "mistral",
+    "qwen2",
+    "qwen3",
+    "gemma",
+    "gemma2",
+    "gemma3_text",
+    "phi3",
+    "deepseek_v2",
+    "deepseek_v3",
+    "olmo",
+    "olmo2",
+)
 _CHAT_MARKERS = ("<|im_start|>", "<|user|>", "<|assistant|>", "<|begin_of_text|>", "[INST]")
 
 REFUSAL_STEMS = frozenset({
@@ -143,15 +157,41 @@ def _extract_dims(raw_cfg: dict[str, Any]) -> tuple[str, dict[str, Any], int, di
         width = int(raw_cfg["hidden_size"])
         heads = int(raw_cfg["num_attention_heads"])
         kv_heads = int(raw_cfg.get("num_key_value_heads") or heads)
-        ff = int(raw_cfg["intermediate_size"])
+        ff = int(raw_cfg.get("intermediate_size") or (4 * width))
         context = int(raw_cfg.get("max_position_embeddings") or 2048)
         vocab = int(raw_cfg["vocab_size"])
-        head_dim = int(raw_cfg.get("head_dim") or (width // heads))
-        qkv_dim = heads * head_dim + 2 * kv_heads * head_dim
+        if model_type in ("deepseek_v2", "deepseek_v3"):
+            qk_nope = int(raw_cfg.get("qk_nope_head_dim") or 0)
+            qk_rope = int(raw_cfg.get("qk_rope_head_dim") or 0)
+            v_dim = int(raw_cfg.get("v_head_dim") or 0)
+            head_dim = (qk_nope + qk_rope) if (qk_nope + qk_rope) > 0 else int(raw_cfg.get("head_dim") or (width // heads))
+            q_out = heads * head_dim
+            kv_out = kv_heads * (qk_nope + v_dim) if (qk_nope + v_dim) > 0 else 2 * kv_heads * head_dim
+            qkv_dim = q_out + kv_out
+        else:
+            head_dim = int(raw_cfg.get("head_dim") or (width // heads))
+            qkv_dim = heads * head_dim + 2 * kv_heads * head_dim
         rope_theta_raw = raw_cfg.get("rope_theta")
         rope_theta = float(rope_theta_raw) if rope_theta_raw is not None else 10000.0
-        activation = _pretty_activation(raw_cfg.get("hidden_act"), swiglu=True)
-        attn_kind = f"GQA {heads}Q/{kv_heads}KV + RoPE" if kv_heads != heads else f"MHA {heads}H + RoPE"
+        default_act = "gelu_pytorch_tanh" if model_type.startswith("gemma") else "silu"
+        activation = _pretty_activation(raw_cfg.get("hidden_act") or default_act, swiglu=True)
+        if model_type in ("deepseek_v2", "deepseek_v3"):
+            n_exp = raw_cfg.get("n_routed_experts")
+            attn_kind = f"MLA ({heads}H · q={raw_cfg.get('q_lora_rank', 'full')}/kv={raw_cfg.get('kv_lora_rank', 'full')}) + RoPE"
+            mlp_kind = f"MoE ({n_exp} experts + shared)" if n_exp else "SwiGLU (Gate, Up, Down)"
+        elif model_type == "phi3":
+            attn_kind = (
+                f"Fused QKV GQA {heads}Q/{kv_heads}KV + RoPE"
+                if kv_heads != heads
+                else f"Fused QKV MHA {heads}H + RoPE"
+            )
+            mlp_kind = "Fused SwiGLU (gate_up_proj, down_proj)"
+        else:
+            attn_kind = f"GQA {heads}Q/{kv_heads}KV + RoPE" if kv_heads != heads else f"MHA {heads}H + RoPE"
+            if model_type in ("qwen3", "gemma3_text", "olmo2"):
+                attn_kind += " + QK-Norm"
+            mlp_kind = "GeGLU (Gate, Up, Down)" if model_type.startswith("gemma") else "SwiGLU (Gate, Up, Down)"
+        norm_kind = "RMSNorm (4x/block)" if model_type in ("gemma2", "gemma3_text") else "RMSNorm"
         arch_spec = {
             "activation": activation,
             "attn_type": attn_kind,
@@ -159,8 +199,8 @@ def _extract_dims(raw_cfg: dict[str, Any]) -> tuple[str, dict[str, Any], int, di
             "head_dim": head_dim,
             "heads": heads,
             "kv_heads": kv_heads,
-            "mlp_type": "SwiGLU (Gate, Up, Down)",
-            "norm_type": "RMSNorm",
+            "mlp_type": mlp_kind,
+            "norm_type": norm_kind,
             "pos_encoding": "RoPE",
             "qkv_dim": qkv_dim,
             "residual_type": "Pre-Norm Residual (x + Δ)",
@@ -558,6 +598,25 @@ class HFCausalAdapter:
                 return (out, *args[1:])
             return _pre
 
+        def _make_pre_hook_kw(node_id: str):
+            def _pre(_mod, args, kwargs):
+                if args:
+                    x = args[0]
+                    out = emit_visit(node_id, x)
+                    if out is x:
+                        return None
+                    return (out, *args[1:]), kwargs
+                if "hidden_states" in kwargs:
+                    x = kwargs["hidden_states"]
+                    out = emit_visit(node_id, x)
+                    if out is x:
+                        return None
+                    nk = dict(kwargs)
+                    nk["hidden_states"] = out
+                    return args, nk
+                return None
+            return _pre
+
         hooks.append(embed_mod.register_forward_hook(_make_simple_hook("embed")))
 
         for idx, block in enumerate(blocks):
@@ -636,14 +695,72 @@ class HFCausalAdapter:
                         return (new_attn, *out[1:])
                     return _hook
 
-                hooks.append(block.input_layernorm.register_forward_hook(_make_simple_hook(f"{prefix}ln1")))
-                hooks.append(block.self_attn.q_proj.register_forward_hook(_make_q_hook(qkv_buf)))
-                hooks.append(block.self_attn.k_proj.register_forward_hook(_make_k_hook(qkv_buf)))
-                hooks.append(block.self_attn.v_proj.register_forward_hook(_make_v_hook(prefix, qkv_buf)))
+                ln1_mod = getattr(block, "input_layernorm", None)
+                post_attn_ln = getattr(block, "post_attention_layernorm", None)
+                pre_ff_ln = getattr(block, "pre_feedforward_layernorm", None)
+                post_ff_ln = getattr(block, "post_feedforward_layernorm", None)
+                is_post_norm = ln1_mod is None and post_attn_ln is not None and post_ff_ln is not None
+                if ln1_mod is not None:
+                    hooks.append(ln1_mod.register_forward_hook(_make_simple_hook(f"{prefix}ln1")))
+                elif is_post_norm:
+                    hooks.append(block.self_attn.register_forward_pre_hook(_make_pre_hook_kw(f"{prefix}ln1"), with_kwargs=True))
+                elif post_attn_ln is not None:
+                    hooks.append(post_attn_ln.register_forward_hook(_make_simple_hook(f"{prefix}ln1")))
+                if hasattr(block.self_attn, "qkv_proj"):
+                    # Fused QKV (e.g. Phi-3 / Phi-4)
+                    hooks.append(block.self_attn.qkv_proj.register_forward_hook(_make_simple_hook(f"{prefix}qkv")))
+                elif hasattr(block.self_attn, "q_proj") and hasattr(block.self_attn, "k_proj") and hasattr(block.self_attn, "v_proj"):
+                    hooks.append(block.self_attn.q_proj.register_forward_hook(_make_q_hook(qkv_buf)))
+                    hooks.append(block.self_attn.k_proj.register_forward_hook(_make_k_hook(qkv_buf)))
+                    hooks.append(block.self_attn.v_proj.register_forward_hook(_make_v_hook(prefix, qkv_buf)))
+                else:
+                    # Multi-head Latent Attention (DeepSeek V2 / V3)
+                    q_mod = getattr(block.self_attn, "q_b_proj", None) or getattr(block.self_attn, "q_proj", None)
+                    kv_mod = getattr(block.self_attn, "kv_a_proj_with_mqa", None) or getattr(block.self_attn, "kv_b_proj", None)
+                    if q_mod is not None and kv_mod is not None:
+                        hooks.append(q_mod.register_forward_hook(_make_q_hook(qkv_buf)))
+
+                        def _make_mla_kv_hook(p: str, buf: dict[str, torch.Tensor]):
+                            def _h(_mod, _inp, out):
+                                q = buf.get("q")
+                                if q is not None and q.ndim == 3 and out.ndim == 3 and q.shape[:2] == out.shape[:2]:
+                                    qkv_cat = torch.cat([q, out], dim=-1)
+                                    res = emit_visit(f"{p}qkv", qkv_cat)
+                                    if res is not qkv_cat:
+                                        return res[..., -out.shape[-1]:]
+                                elif out.ndim == 4:
+                                    flat = out.reshape(out.shape[0], out.shape[2], -1) if q is not None and out.shape[2] == q.shape[1] else out
+                                    if flat.ndim == 3 and q is not None and q.ndim == 3 and q.shape[:2] == flat.shape[:2]:
+                                        qkv_cat = torch.cat([q, flat], dim=-1)
+                                        emit_visit(f"{p}qkv", qkv_cat)
+                                return out
+                            return _h
+
+                        hooks.append(kv_mod.register_forward_hook(_make_mla_kv_hook(prefix, qkv_buf)))
                 hooks.append(block.self_attn.register_forward_hook(_make_llama_attn_hook(prefix)))
-                hooks.append(block.post_attention_layernorm.register_forward_pre_hook(_make_pre_hook(f"{prefix}res1")))
-                hooks.append(block.post_attention_layernorm.register_forward_hook(_make_simple_hook(f"{prefix}ln2")))
-                hooks.append(block.mlp.down_proj.register_forward_pre_hook(_make_pre_hook(f"{prefix}expand")))
+                if is_post_norm:
+                    def _make_dual_pre_hook(id1: str, id2: str):
+                        def _pre(_mod, args):
+                            x = args[0]
+                            o1 = emit_visit(id1, x)
+                            o2 = emit_visit(id2, o1)
+                            if o2 is x:
+                                return None
+                            return (o2, *args[1:])
+                        return _pre
+
+                    hooks.append(block.mlp.register_forward_pre_hook(_make_dual_pre_hook(f"{prefix}res1", f"{prefix}ln2")))
+                else:
+                    ln2_mod = pre_ff_ln or post_attn_ln
+                    hooks.append(ln2_mod.register_forward_pre_hook(_make_pre_hook(f"{prefix}res1")))
+                    hooks.append(ln2_mod.register_forward_hook(_make_simple_hook(f"{prefix}ln2")))
+                if hasattr(block.mlp, "down_proj"):
+                    hooks.append(block.mlp.down_proj.register_forward_pre_hook(_make_pre_hook(f"{prefix}expand")))
+                elif hasattr(block.mlp, "gate"):
+                    # MoE router logits act as the intermediate expansion boundary for DeepSeek V2/V3 MoE blocks
+                    hooks.append(block.mlp.gate.register_forward_hook(_make_simple_hook(f"{prefix}expand")))
+                else:
+                    hooks.append(block.mlp.register_forward_pre_hook(_make_pre_hook(f"{prefix}expand")))
                 hooks.append(block.mlp.register_forward_hook(_make_simple_hook(f"{prefix}mlp")))
                 hooks.append(block.register_forward_hook(_make_simple_hook(f"{prefix}out")))
 

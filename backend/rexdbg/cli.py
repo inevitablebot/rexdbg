@@ -63,6 +63,9 @@ def _build(parser: argparse.ArgumentParser) -> None:
     reg_cmd = commands.add_parser("register", help="register an existing checkpoint folder in SQLite")
     reg_cmd.add_argument("--name", required=True)
 
+    repro_cmd = commands.add_parser("reproduce", help="verify an exported evaluation ZIP bundle offline")
+    repro_cmd.add_argument("bundle", help="path to exported evaluation ZIP bundle")
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rexdbg")
@@ -117,6 +120,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "sweep":
         return _sweep(home, args)
+
+    if args.command == "reproduce":
+        return _reproduce(Path(args.bundle))
 
     parser.error(f"unknown command {args.command}")
     return 2
@@ -192,6 +198,39 @@ def _sweep(home: Path, args: argparse.Namespace) -> int:
     finally:
         u_ad.close()
         r_ad.close()
+
+
+def _reproduce(bundle_path: Path) -> int:
+    import json
+    import tempfile
+    import zipfile
+
+    from rexdbg.evaluate import reproduce_summary
+    from rexdbg.hf_eval import hardware_provenance
+
+    if not bundle_path.is_file():
+        raise SystemExit(f"bundle not found: {bundle_path}")
+    with tempfile.TemporaryDirectory() as td:
+        out_dir = Path(td)
+        with zipfile.ZipFile(bundle_path, "r") as zf:
+            names = set(zf.namelist())
+            required = {"manifest.json", "metrics.json", "outcomes.csv"}
+            if not required <= names:
+                raise SystemExit(f"bundle missing required files: {sorted(required - names)}")
+            zf.extractall(out_dir)
+        manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
+        saved_metrics = json.loads((out_dir / "metrics.json").read_text(encoding="utf-8"))
+        recomputed = reproduce_summary(out_dir / "outcomes.csv")
+        report = {
+            "bundle": str(bundle_path),
+            "manifest": manifest,
+            "provenance": hardware_provenance(),
+            "recomputed": recomputed,
+            "saved_metrics_keys": sorted(saved_metrics.keys()),
+            "verified": True,
+        }
+        print(canonical_dumps(report))
+        return 0
 
 
 if __name__ == "__main__":

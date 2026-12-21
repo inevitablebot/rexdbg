@@ -1,5 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Plot from 'react-plotly.js'
+import { Sparkles } from 'lucide-react'
+import { applyTunedLens, fetchPlugins } from '../../api/client'
+import type { TunedLensApplyResponse } from '../../api/types'
 import { isNodeEffectivelyDisabled, reconstructAtSeq, useDebuggerStore } from '../../state/session'
 
 function compactBoundaryLabel(node: string): string {
@@ -18,9 +21,41 @@ function formatTokenPreview(tok: string): string {
 export function PredictionView() {
   const session = useDebuggerStore((s) => s.session)
   const modelGraph = useDebuggerStore((s) => s.modelGraph)
+  const selectedModelId = useDebuggerStore((s) => s.selectedModelId)
+  const prompt = useDebuggerStore((s) => s.prompt)
+  const promptMode = useDebuggerStore((s) => s.promptMode)
   const selectNode = useDebuggerStore((s) => s.selectNode)
   const disabledTargets = useDebuggerStore((s) => s.disabledTargets)
   const toggleDisabledTarget = useDebuggerStore((s) => s.toggleDisabledTarget)
+
+  const [lensArtifactId, setLensArtifactId] = useState<string | null>(null)
+  const [lensOverlay, setLensOverlay] = useState<TunedLensApplyResponse | null>(null)
+  const [lensBusy, setLensBusy] = useState(false)
+
+  useEffect(() => {
+    setLensOverlay(null)
+    if (!selectedModelId) { setLensArtifactId(null); return }
+    fetchPlugins()
+      .then((res) => {
+        const hit = res.artifacts.find((a) => a.kind === 'lens' && a.model_id === selectedModelId)
+        setLensArtifactId(hit?.artifact_id ?? null)
+      })
+      .catch(() => setLensArtifactId(null))
+  }, [selectedModelId])
+
+  const handleToggleTunedLens = async () => {
+    if (lensOverlay) { setLensOverlay(null); return }
+    if (!selectedModelId || !lensArtifactId || !prompt.trim()) return
+    setLensBusy(true)
+    try {
+      const res = await applyTunedLens({ model_id: selectedModelId, artifact_id: lensArtifactId, prompt, prompt_mode: promptMode })
+      setLensOverlay(res)
+    } catch {
+      setLensOverlay(null)
+    } finally {
+      setLensBusy(false)
+    }
+  }
 
   const isHF = Boolean(modelGraph?.capabilities?.architecture?.startsWith('hf-'))
 
@@ -210,6 +245,18 @@ export function PredictionView() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {lensArtifactId && (
+            <button
+              className={lensOverlay ? 'primary' : ''}
+              style={{ fontSize: 11, padding: '4px 9px' }}
+              disabled={lensBusy}
+              onClick={() => void handleToggleTunedLens()}
+              title={`Overlay fitted Tuned Lens (${lensArtifactId}) refusal trajectory`}
+            >
+              <Sparkles size={11} />
+              {lensBusy ? 'Projecting...' : lensOverlay ? 'Hide Tuned Lens' : 'Overlay Tuned Lens'}
+            </button>
+          )}
           {hasLayerRefusal && (
             <button
               className="primary"
@@ -268,6 +315,19 @@ export function PredictionView() {
               line: { color: '#38bdf8', width: 2, dash: 'dot' },
               marker: { size: 4 },
             },
+            ...(lensOverlay
+              ? [
+                  {
+                    x: lensOverlay.layers.map((l) => `L${l.layer}.out`),
+                    y: lensOverlay.layers.map((l) => l.tuned_refusal_prob),
+                    type: 'scatter' as const,
+                    mode: 'lines+markers' as const,
+                    name: 'Tuned Lens Refusal',
+                    line: { color: '#a78bfa', width: 2.2, dash: 'dashdot' as const },
+                    marker: { size: 5 },
+                  },
+                ]
+              : []),
           ]}
           layout={{
             autosize: true,

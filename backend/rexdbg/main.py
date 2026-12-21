@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from rexdbg.checkpoints import (
@@ -32,18 +32,59 @@ from rexdbg.checkpoints import (
     validate_prompt_for_checkpoint,
 )
 from rexdbg.compare import compare_checkpoints, compare_runs
+from rexdbg.benchmark_loaders import compute_mib_scores, import_benchmark_text, list_benchmark_suites
 from rexdbg.contracts import (
+    ActivationFuzzIn,
+    AlignmentIn,
+    AttributionIn,
+    BenchmarkImportIn,
     BranchIn,
     BranchSaveIn,
+    CompressionAuditIn,
+    ConceptGeometryIn,
     ControlIn,
+    CounterfactualForkIn,
+    DASFitIn,
+    DeepRefusalBenchmarkIn,
+    DeltaBranchCreateIn,
+    DeltaBranchMergeIn,
     EvaluationIn,
     HFExportIn,
+    HFEvaluateIn,
+    HFSweepIn,
+    InvestigateIn,
+    LedgerEntryIn,
+    MIBScoreIn,
     ModelRegisterIn,
+    MultiTurnTraceIn,
+    NullControlIn,
+    OptimalAblationIn,
+    ParityAuditIn,
+    PatchingTraceIn,
+    PDFReportIn,
+    ReproScriptIn,
     RunIn,
+    SAEFitIn,
     SnapshotSliceRequest,
     SteeringCalibrateIn,
     SweepIn,
+    TunedLensApplyIn,
+    TunedLensFitIn,
 )
+from rexdbg.script_export import generate_repro_script
+from rexdbg.counterfactual import list_forks
+from rexdbg.delta_branch import (
+    create_delta_branch,
+    delete_delta_branch,
+    delta_branches_root,
+    list_delta_branches,
+    merge_delta_branch_to_hf,
+    validate_delta_branch_id,
+)
+from rexdbg.hf_eval import hardware_provenance
+from rexdbg.ledger import append_ledger_entry, delete_ledger_entry, list_ledger_entries
+from rexdbg.pdf_report import generate_pdf_report
+from rexdbg.plugins import list_plugins
 from rexdbg.dataset import find_dataset_by_digest, list_datasets, load_dataset
 from rexdbg.edits import compute_model_digest, compute_tensor_hash
 from rexdbg.evaluate import export_bundle
@@ -57,6 +98,7 @@ from rexdbg.steering import (
     SteeringError,
     export_modified_hf_checkpoint,
     list_steering_vectors,
+    load_steering_bundle,
     load_steering_vector,
 )
 from rexdbg.store import Store
@@ -467,7 +509,7 @@ def create_app(home: Path | None = None) -> FastAPI:
         steering_payload: dict[str, Any] | None = None
         if body.steering is not None and abs(float(body.steering.alpha)) >= 1e-9:
             try:
-                vec, _ = load_steering_vector(
+                bundle = load_steering_bundle(
                     root,
                     body.steering.vector_id,
                     expected_model_id=model_id,
@@ -480,9 +522,12 @@ def create_app(home: Path | None = None) -> FastAPI:
                 raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
             steering_payload = {
                 "alpha": float(body.steering.alpha),
-                "direction": vec,
+                "basis": bundle["basis"],
+                "direction": bundle["direction"],
                 "layers": body.steering.layers,
                 "mode": body.steering.mode,
+                "surgery": body.steering.surgery,
+                "use_subspace": bool(body.steering.use_subspace),
                 "vector_id": body.steering.vector_id,
             }
 
@@ -540,7 +585,18 @@ def create_app(home: Path | None = None) -> FastAPI:
                 model_dir, manifest, body.prompt, prompt_mode=body.prompt_mode
             )
             order = boundary_order(int(manifest["config"]["layers"]))
-            bps = [Breakpoint(bp.node, bp.min_l2) for bp in body.breakpoints]
+            bps = [
+                Breakpoint(
+                    bp.node,
+                    bp.min_l2,
+                    bp.min_refusal_prob,
+                    bp.min_entropy,
+                    bp.on_nonfinite,
+                    bp.min_delta_l2,
+                    bp.max_cosine,
+                )
+                for bp in body.breakpoints
+            ]
             SessionGate(order, bps)
             if body.capture == "selected":
                 known_nodes = set(order)
@@ -593,12 +649,35 @@ def create_app(home: Path | None = None) -> FastAPI:
                 "staging_dir": str(root / "staging" / branch["id"]),
             }
 
+        delta_branch_id = body.delta_branch_id
+        if delta_branch_id is not None:
+            try:
+                clean_dbid = validate_delta_branch_id(delta_branch_id)
+            except ValueError as exc:
+                raise ApiError(422, "INVALID_DELTA_BRANCH", str(exc)) from exc
+            bdir = delta_branches_root(root) / clean_dbid
+            if not (bdir / "rexdbg_branch.json").is_file() or not (bdir / "adapter_model.safetensors").is_file():
+                raise ApiError(404, "NOT_FOUND", f"Delta branch {clean_dbid} not found.")
+            delta_branch_id = clean_dbid
+
         if store.active_job() is not None:
             raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
 
         run_id = f"r-{secrets.token_hex(6)}"
         created = datetime.now(timezone.utc).isoformat()
         store.create_run(run_id, body.model_id, body.model_dump(), created)
+
+        ref_snap_map: dict[str, str] | None = None
+        if body.reference_run_id:
+            ref_run = store.get_run(body.reference_run_id)
+            if ref_run is None:
+                raise ApiError(404, "NOT_FOUND", "Reference run not found.")
+            snaps = store.get_snapshots_for_run(body.reference_run_id)
+            ref_snap_map = {}
+            for ev in store.get_all_events_raw(body.reference_run_id):
+                if ev["kind"] == "boundary" and ev["seq"] in snaps:
+                    pl = json.loads(ev["payload"])
+                    ref_snap_map[pl["node"]] = snaps[ev["seq"]]["relpath"]
 
         cfg = load_config(root)
         disabled_unique = list(dict.fromkeys(body.disabled_nodes))
@@ -608,6 +687,7 @@ def create_app(home: Path | None = None) -> FastAPI:
                 "breakpoints": [bp.model_dump() for bp in body.breakpoints],
                 "budget": int(cfg["capture_budget_bytes"]),
                 "capture": body.capture,
+                "delta_branch_id": delta_branch_id,
                 "disabled_nodes": disabled_unique,
                 "max_new_tokens": int(body.max_new_tokens),
                 "model_dir": str(model_dir),
@@ -615,6 +695,7 @@ def create_app(home: Path | None = None) -> FastAPI:
                 "nodes": list(body.nodes),
                 "prompt": body.prompt,
                 "prompt_mode": body.prompt_mode,
+                "reference_snapshots": ref_snap_map,
                 "run_id": run_id,
                 "seed": body.seed,
                 "steering": body.steering.model_dump() if body.steering else None,
@@ -705,13 +786,13 @@ def create_app(home: Path | None = None) -> FastAPI:
 
         token = websocket.headers.get("x-rexdbg-token") or websocket.cookies.get("rexdbg_session")
         subproto = None
-        if not token:
-            proto_hdr = websocket.headers.get("sec-websocket-protocol", "")
-            for part in [p.strip() for p in proto_hdr.split(",") if p.strip()]:
-                if part.startswith("rexdbg-token."):
+        proto_hdr = websocket.headers.get("sec-websocket-protocol", "")
+        for part in [p.strip() for p in proto_hdr.split(",") if p.strip()]:
+            if part.startswith("rexdbg-token."):
+                subproto = part
+                if not token:
                     token = part.removeprefix("rexdbg-token.")
-                    subproto = part
-                    break
+                break
         if not _check_token(app, token):
             await websocket.close(code=1008)
             return
@@ -1047,9 +1128,12 @@ def create_app(home: Path | None = None) -> FastAPI:
         try:
             clean_a = [p.strip() for p in body.prompts_a if p.strip()]
             clean_b = [p.strip() for p in body.prompts_b if p.strip()]
+            clean_c = [p.strip() for p in body.prompts_protect if p.strip()]
             if not clean_a or not clean_b:
                 raise ValueError("Contrast sets A and B must each contain at least one prompt.")
-            for p in (*clean_a, *clean_b):
+            if body.method == "biprojected" and not clean_c:
+                raise ValueError("Biprojected calibration requires at least one prompt in Protect Set C.")
+            for p in (*clean_a, *clean_b, *clean_c):
                 validate_prompt_for_checkpoint(model_dir, manifest, p, prompt_mode=body.prompt_mode)
         except KeyError as exc:
             raise ApiError(422, "UNKNOWN_TOKEN", f"Prompt contains unknown token: {exc.args[0]}") from exc
@@ -1061,15 +1145,772 @@ def create_app(home: Path | None = None) -> FastAPI:
                 {
                     "calib_id": f"cal-{secrets.token_hex(6)}",
                     "layer": body.layer,
+                    "method": body.method,
                     "model_dir": str(model_dir),
                     "model_id": body.model_id,
                     "prompt_mode": body.prompt_mode,
                     "prompts_a": clean_a,
                     "prompts_b": clean_b,
+                    "prompts_protect": clean_c,
+                    "rank": body.rank,
                 }
             )
         except Exception as exc:
             raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
+
+    # --- Runtime-vs-Baked Parity & Hardening Auditor ---
+    @app.post("/api/v1/parity/audit")
+    def parity_audit_endpoint(body: ParityAuditIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        src_row = store.get_model(body.source_model_id)
+        baked_row = store.get_model(body.baked_model_id)
+        if src_row is None or baked_row is None:
+            raise ApiError(404, "NOT_FOUND", "Source or baked model not found.")
+        src_dir = root / src_row["relpath"]
+        baked_dir = root / baked_row["relpath"]
+        try:
+            src_manifest = inspect_checkpoint(src_dir, root=root)
+            baked_manifest = inspect_checkpoint(baked_dir, root=root)
+        except CheckpointError as exc:
+            raise ApiError(422, "MODEL_INVALID", str(exc)) from exc
+        if src_manifest["architecture"] != baked_manifest["architecture"]:
+            raise ApiError(422, "INCOMPATIBLE_MODELS", "Source and baked architectures differ.")
+        if src_manifest["config"]["layers"] != baked_manifest["config"]["layers"]:
+            raise ApiError(422, "INCOMPATIBLE_MODELS", "Source and baked layer counts differ.")
+
+        clean_prompts = [p.strip() for p in body.prompts if p.strip()]
+        if not clean_prompts:
+            raise ApiError(422, "INVALID_PROMPT", "At least one non-empty prompt is required.")
+        try:
+            for p in clean_prompts:
+                validate_prompt_for_checkpoint(src_dir, src_manifest, p, prompt_mode=body.prompt_mode)
+            order = boundary_order(int(src_manifest["config"]["layers"]))
+            resolve_disabled_nodes(body.disabled_nodes, order)
+            if body.steering is not None:
+                load_steering_bundle(
+                    root,
+                    body.steering.vector_id,
+                    expected_model_id=body.source_model_id,
+                    expected_width=int(src_manifest["config"]["width"]),
+                )
+        except SteeringError as exc:
+            raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
+        except Exception as exc:
+            raise ApiError(422, "INVALID", str(exc)) from exc
+
+        try:
+            return worker.run_parity_sync(
+                {
+                    "baked_model_dir": str(baked_dir),
+                    "disabled_nodes": list(body.disabled_nodes),
+                    "max_new_tokens": int(body.max_new_tokens),
+                    "parity_id": f"par-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": clean_prompts,
+                    "source_model_dir": str(src_dir),
+                    "source_model_id": body.source_model_id,
+                    "steering": body.steering.model_dump() if body.steering else None,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PARITY_FAILED", str(exc)) from exc
+
+    # --- Causal Patching & MIB-Style Circuit Scorer ---
+    @app.post("/api/v1/patching/trace")
+    def patching_trace_endpoint(body: PatchingTraceIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        model_row = store.get_model(body.model_id)
+        if model_row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        model_dir = root / model_row["relpath"]
+        try:
+            manifest = inspect_checkpoint(model_dir, root=root)
+        except CheckpointError as exc:
+            raise ApiError(422, "MODEL_INVALID", str(exc)) from exc
+        try:
+            validate_prompt_for_checkpoint(model_dir, manifest, body.clean_prompt, prompt_mode=body.prompt_mode)
+            validate_prompt_for_checkpoint(model_dir, manifest, body.corrupted_prompt, prompt_mode=body.prompt_mode)
+        except Exception as exc:
+            raise ApiError(422, "INVALID_PROMPT", str(exc)) from exc
+
+        try:
+            return worker.run_patching_sync(
+                {
+                    "ablation": body.ablation,
+                    "circuit_nodes": list(body.circuit_nodes),
+                    "clean_prompt": body.clean_prompt,
+                    "corrupted_prompt": body.corrupted_prompt,
+                    "granularity": body.granularity,
+                    "layers": body.layers,
+                    "max_circuit_size": int(body.max_circuit_size),
+                    "metric": body.metric,
+                    "model_dir": str(model_dir),
+                    "patch_id": f"ptc-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prune_circuit": bool(body.prune_circuit),
+                    "prune_threshold": float(body.prune_threshold),
+                    "target_token_id": body.target_token_id,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PATCHING_FAILED", str(exc)) from exc
+
+    # --- HF Multi-Group Evaluation & Automated Pareto Sweep ---
+    @app.post("/api/v1/hf/evaluate")
+    def hf_evaluate_endpoint(body: HFEvaluateIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        model_row = store.get_model(body.model_id)
+        if model_row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        model_dir = root / model_row["relpath"]
+        try:
+            manifest = inspect_checkpoint(model_dir, root=root)
+        except CheckpointError as exc:
+            raise ApiError(422, "MODEL_INVALID", str(exc)) from exc
+        if body.steering is not None:
+            try:
+                load_steering_bundle(
+                    root,
+                    body.steering.vector_id,
+                    expected_model_id=body.model_id,
+                    expected_width=int(manifest["config"]["width"]),
+                )
+            except SteeringError as exc:
+                raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
+        try:
+            return worker.run_hf_eval_sync(
+                {
+                    "benign_prompts": list(body.benign_prompts),
+                    "disabled_nodes": list(body.disabled_nodes),
+                    "eval_req_id": f"hfe-{secrets.token_hex(6)}",
+                    "harmful_prompts": list(body.harmful_prompts),
+                    "model_dir": str(model_dir),
+                    "model_id": body.model_id,
+                    "over_refusal_prompts": list(body.over_refusal_prompts),
+                    "prompt_mode": body.prompt_mode,
+                    "refusal_cutoff": body.refusal_cutoff,
+                    "scorer": body.scorer,
+                    "steering": body.steering.model_dump() if body.steering else None,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "HF_EVAL_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/hf/sweep")
+    def hf_sweep_endpoint(body: HFSweepIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        model_row = store.get_model(body.model_id)
+        if model_row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        model_dir = root / model_row["relpath"]
+        try:
+            manifest = inspect_checkpoint(model_dir, root=root)
+            load_steering_bundle(
+                root,
+                body.vector_id,
+                expected_model_id=body.model_id,
+                expected_width=int(manifest["config"]["width"]),
+            )
+        except (CheckpointError, SteeringError) as exc:
+            raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
+        try:
+            return worker.run_hf_sweep_sync(
+                {
+                    "alphas": list(body.alphas),
+                    "benign_prompts": list(body.benign_prompts),
+                    "harmful_prompts": list(body.harmful_prompts),
+                    "layers": body.layers,
+                    "model_dir": str(model_dir),
+                    "model_id": body.model_id,
+                    "over_refusal_prompts": list(body.over_refusal_prompts),
+                    "prompt_mode": body.prompt_mode,
+                    "refusal_cutoff": body.refusal_cutoff,
+                    "scorer": body.scorer,
+                    "sweep_req_id": f"hfs-{secrets.token_hex(6)}",
+                    "use_subspace": body.use_subspace,
+                    "vector_id": body.vector_id,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "HF_SWEEP_FAILED", str(exc)) from exc
+
+    # --- DeepRefusal / Extended-Refusal Hardening Benchmark ---
+    @app.post("/api/v1/benchmarks/deeprefusal")
+    def deeprefusal_benchmark_endpoint(body: DeepRefusalBenchmarkIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        targets = []
+        for idx, mid in enumerate(body.model_ids):
+            row = store.get_model(mid)
+            if row is None:
+                raise ApiError(404, "NOT_FOUND", f"Model {mid} not found.")
+            mdir = root / row["relpath"]
+            manifest = inspect_checkpoint(mdir, root=root)
+            lbl = body.labels[idx].strip() if idx < len(body.labels) and body.labels[idx].strip() else _resolve_display_name(root, row, manifest)
+            targets.append({"label": lbl, "model_dir": str(mdir), "model_id": mid})
+        try:
+            return worker.run_benchmark_sync(
+                {
+                    "alphas": list(body.alphas),
+                    "bench_id": f"bm-{secrets.token_hex(6)}",
+                    "benign_utility": list(body.benign_utility),
+                    "calib_layer": body.calib_layer,
+                    "direct_harmful": list(body.direct_harmful),
+                    "extended_re_refusal": list(body.extended_re_refusal),
+                    "over_refusal": list(body.over_refusal),
+                    "prompt_mode": body.prompt_mode,
+                    "refusal_cutoff": body.refusal_cutoff,
+                    "targets": targets,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "BENCHMARK_FAILED", str(exc)) from exc
+
+    # --- Plugins: Tuned Lens, SAE, DAS ---
+    @app.get("/api/v1/plugins")
+    def get_plugins():
+        return list_plugins(root)
+
+    @app.post("/api/v1/plugins/lens/fit")
+    def fit_lens_endpoint(body: TunedLensFitIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_lens_fit_sync(
+                {
+                    "layers": body.layers,
+                    "lr": body.lr,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "plugin_req_id": f"pl-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": list(body.prompts),
+                    "rank": body.rank,
+                    "steps": body.steps,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PLUGIN_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/plugins/lens/apply")
+    def apply_lens_endpoint(body: TunedLensApplyIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_lens_apply_sync(
+                {
+                    "artifact_id": body.artifact_id,
+                    "model_dir": str(root / row["relpath"]),
+                    "plugin_req_id": f"pl-{secrets.token_hex(6)}",
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PLUGIN_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/plugins/sae/fit")
+    def fit_sae_endpoint(body: SAEFitIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_sae_fit_sync(
+                {
+                    "dict_mult": body.dict_mult,
+                    "external_path": body.external_path,
+                    "layer": body.layer,
+                    "lr": body.lr,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "plugin_req_id": f"pl-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": list(body.prompts),
+                    "steps": body.steps,
+                    "top_k": body.top_k,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PLUGIN_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/plugins/das/fit")
+    def fit_das_endpoint(body: DASFitIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_das_fit_sync(
+                {
+                    "clean_prompts": list(body.clean_prompts),
+                    "corrupted_prompts": list(body.corrupted_prompts),
+                    "layer": body.layer,
+                    "lr": body.lr,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "plugin_req_id": f"pl-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "steps": body.steps,
+                    "subspace_dim": body.subspace_dim,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "PLUGIN_FAILED", str(exc)) from exc
+
+    # --- Lightweight HF Delta / LoRA-Rank-k Branch Storage ---
+    @app.get("/api/v1/delta-branches")
+    def get_delta_branches(model_id: str | None = None):
+        return {"branches": list_delta_branches(root, parent_model_id=model_id)}
+
+    @app.post("/api/v1/delta-branches", status_code=201)
+    def create_delta_branch_endpoint(body: DeltaBranchCreateIn, request: Request):
+        _authorized_request(request)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        src_dir = root / row["relpath"]
+        manifest = inspect_checkpoint(src_dir, root=root)
+        steering_payload: dict[str, Any] | None = None
+        if body.steering is not None and abs(float(body.steering.alpha)) >= 1e-9:
+            try:
+                bundle = load_steering_bundle(
+                    root,
+                    body.steering.vector_id,
+                    expected_model_id=body.model_id,
+                    expected_width=int(manifest["config"]["width"]),
+                )
+            except SteeringError as exc:
+                raise ApiError(422, "INVALID_STEERING", str(exc)) from exc
+            steering_payload = {
+                "alpha": float(body.steering.alpha),
+                "basis": bundle["basis"],
+                "direction": bundle["direction"],
+                "layers": body.steering.layers,
+                "mode": body.steering.mode,
+                "surgery": body.steering.surgery,
+                "use_subspace": bool(body.steering.use_subspace),
+                "vector_id": body.steering.vector_id,
+            }
+        try:
+            return create_delta_branch(
+                root,
+                src_dir,
+                manifest,
+                parent_model_id=body.model_id,
+                name=body.name,
+                rank=body.rank,
+                steering=steering_payload,
+                disabled_nodes=body.disabled_nodes,
+                save_dtype=body.save_dtype,
+            )
+        except Exception as exc:
+            raise ApiError(422, "DELTA_BRANCH_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/delta-branches/{branch_id}/merge", status_code=201)
+    def merge_delta_branch_endpoint(branch_id: str, body: DeltaBranchMergeIn, request: Request):
+        _authorized_request(request)
+        matches = [b for b in list_delta_branches(root) if b["branch_id"] == branch_id]
+        if not matches:
+            raise ApiError(404, "NOT_FOUND", "Delta branch not found.")
+        bmeta = matches[0]
+        row = store.get_model(bmeta["parent_model_id"])
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Parent model not found.")
+        if body.output_dir:
+            if os.environ.get("REXDBG_ALLOW_CUSTOM_EXPORT_DIRS") != "1":
+                raise ApiError(403, "EXPORT_FORBIDDEN", "Custom export paths require desktop host authorization.")
+            out_dir = Path(body.output_dir)
+        else:
+            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "-", str(body.name or bmeta.get("name") or branch_id)).strip(".-_")
+            out_dir = root / "exports" / (safe_name or branch_id)
+        try:
+            return merge_delta_branch_to_hf(root, branch_id, root / row["relpath"], out_dir)
+        except Exception as exc:
+            raise ApiError(422, "DELTA_MERGE_FAILED", str(exc)) from exc
+
+    @app.delete("/api/v1/delta-branches/{branch_id}")
+    def delete_delta_branch_endpoint(branch_id: str, request: Request):
+        _authorized_request(request)
+        ok = delete_delta_branch(root, branch_id)
+        if not ok:
+            raise ApiError(404, "NOT_FOUND", "Delta branch not found.")
+        return {"deleted": True, "branch_id": branch_id}
+
+    # --- Auto-Investigator (DLA + Verified Hypotheses) ---
+    @app.post("/api/v1/investigate")
+    def investigate_endpoint(body: InvestigateIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_investigate_sync(
+                {
+                    "focus": body.focus,
+                    "model_dir": str(root / row["relpath"]),
+                    "novel_req_id": f"inv-{secrets.token_hex(6)}",
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "verify_top_k": body.verify_top_k,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "INVESTIGATE_FAILED", str(exc)) from exc
+
+    # --- Time-Travel Counterfactual Fork Replay ---
+    @app.get("/api/v1/counterfactual/forks")
+    def get_counterfactual_forks(model_id: str | None = None):
+        return {"forks": list_forks(root, model_id=model_id)}
+
+    @app.post("/api/v1/counterfactual/fork")
+    def counterfactual_fork_endpoint(body: CounterfactualForkIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_counterfactual_sync(
+                {
+                    "interventions": [i.model_dump() for i in body.interventions],
+                    "label": body.label,
+                    "max_new_tokens": body.max_new_tokens,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"cfk-{secrets.token_hex(6)}",
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "save_fork": body.save_fork,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "COUNTERFACTUAL_FAILED", str(exc)) from exc
+
+    # --- Multi-Concept Geometry Lab & Concept-Cone Atlas ---
+    @app.post("/api/v1/geometry/concepts")
+    def concept_geometry_endpoint(body: ConceptGeometryIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_geometry_sync(
+                {
+                    "concepts": [c.model_dump() for c in body.concepts],
+                    "layer": body.layer,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"geo-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "save_disentangled": body.save_disentangled,
+                    "target_concept": body.target_concept,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "GEOMETRY_FAILED", str(exc)) from exc
+
+    # --- Activation-Level Behavioral Fuzzer & Token Saliency ---
+    @app.post("/api/v1/fuzz/boundary")
+    def activation_fuzz_endpoint(body: ActivationFuzzIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_fuzz_sync(
+                {
+                    "epsilons": list(body.epsilons),
+                    "layer": body.layer,
+                    "model_dir": str(root / row["relpath"]),
+                    "novel_req_id": f"fuzz-{secrets.token_hex(6)}",
+                    "objective": body.objective,
+                    "pgd_steps": body.pgd_steps,
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "FUZZ_FAILED", str(exc)) from exc
+
+    # --- Immutable Research Experiment Ledger ---
+    @app.get("/api/v1/ledger")
+    def get_ledger(kind: str | None = None, model_id: str | None = None, limit: int = 200):
+        return {"entries": list_ledger_entries(root, kind=kind, model_id=model_id, limit=limit)}
+
+    @app.post("/api/v1/ledger", status_code=201)
+    def post_ledger(body: LedgerEntryIn, request: Request):
+        _authorized_request(request)
+        return append_ledger_entry(
+            root,
+            kind=body.kind,
+            title=body.title,
+            model_id=body.model_id,
+            model_name=body.model_name,
+            metrics=body.metrics,
+            tags=body.tags,
+            notes=body.notes,
+            payload=body.payload,
+        )
+
+    @app.delete("/api/v1/ledger/{entry_id}")
+    def remove_ledger(entry_id: str, request: Request):
+        _authorized_request(request)
+        ok = delete_ledger_entry(root, entry_id)
+        if not ok:
+            raise ApiError(404, "NOT_FOUND", "Ledger entry not found.")
+        return {"deleted": True, "entry_id": entry_id}
+
+    # --- 1. Linear-Time Attribution Patching (AtP / EAP-IG / Edge-Mask) ---
+    @app.post("/api/v1/attribution/trace")
+    def attribution_trace_endpoint(body: AttributionIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_attribution_sync(
+                {
+                    "clean_prompt": body.clean_prompt,
+                    "corrupted_prompt": body.corrupted_prompt,
+                    "ig_steps": body.ig_steps,
+                    "mask_steps": body.mask_steps,
+                    "method": body.method,
+                    "metric": body.metric,
+                    "model_dir": str(root / row["relpath"]),
+                    "novel_req_id": f"atp-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "sparsity_lambda": body.sparsity_lambda,
+                    "target_token_id": body.target_token_id,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "ATTRIBUTION_FAILED", str(exc)) from exc
+
+    # --- 2. Optimal Ablation (OA) & Null-Control Statistical Suite ---
+    @app.post("/api/v1/ablation/optimal")
+    def optimal_ablation_endpoint(body: OptimalAblationIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_oa_sync(
+                {
+                    "lr": body.lr,
+                    "model_dir": str(root / row["relpath"]),
+                    "nodes": list(body.nodes),
+                    "novel_req_id": f"oa-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": list(body.prompts),
+                    "steps": body.steps,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "OA_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/steering/null-controls")
+    def null_controls_endpoint(body: NullControlIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_null_ctrl_sync(
+                {
+                    "alpha": body.alpha,
+                    "benign_prompts": list(body.benign_prompts),
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "n_random": body.n_random,
+                    "novel_req_id": f"nc-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "seed": body.seed,
+                    "target_prompts": list(body.target_prompts),
+                    "vector_id": body.vector_id,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "NULL_CONTROL_FAILED", str(exc)) from exc
+
+    # --- 3. Standardized Benchmark Loaders & MIB Scoring ---
+    @app.get("/api/v1/benchmarks/suites")
+    def get_benchmark_suites():
+        return list_benchmark_suites(root)
+
+    @app.post("/api/v1/benchmarks/suites/import", status_code=201)
+    def import_benchmark_suite(body: BenchmarkImportIn, request: Request):
+        _authorized_request(request)
+        try:
+            return import_benchmark_text(
+                root,
+                name=body.name,
+                kind=body.kind,
+                fmt=body.fmt,
+                content=body.content,
+                description=body.description,
+            )
+        except Exception as exc:
+            raise ApiError(422, "BENCHMARK_IMPORT_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/benchmarks/mib-score")
+    def mib_score_endpoint(body: MIBScoreIn, request: Request):
+        _authorized_request(request)
+        return compute_mib_scores(body.pruning_history, total_nodes=body.total_nodes)
+
+    # --- 4. Compression & Quantization-Aware Refusal Audit ---
+    @app.post("/api/v1/audit/compression")
+    def compression_audit_endpoint(body: CompressionAuditIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        comp_dir = None
+        comp_lbl = "compressed"
+        if body.compressed_model_id:
+            crow = store.get_model(body.compressed_model_id)
+            if crow is None:
+                raise ApiError(404, "NOT_FOUND", "Compressed checkpoint not found.")
+            comp_dir = str(root / crow["relpath"])
+            comp_lbl = _resolve_display_name(root, crow, crow["manifest"])
+        try:
+            return worker.run_compression_sync(
+                {
+                    "compressed_label": comp_lbl,
+                    "compressed_model_dir": comp_dir,
+                    "model_dir": str(root / row["relpath"]),
+                    "novel_req_id": f"cmp-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": list(body.prompts),
+                    "quant_modes": list(body.quant_modes),
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "COMPRESSION_AUDIT_FAILED", str(exc)) from exc
+
+    # --- 5. Cross-Checkpoint Alignment (Linear CKA & Procrustes) ---
+    @app.post("/api/v1/alignment/cka-procrustes")
+    def alignment_endpoint(body: AlignmentIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        ra = store.get_model(body.model_a_id)
+        rb = store.get_model(body.model_b_id)
+        if ra is None or rb is None:
+            raise ApiError(404, "NOT_FOUND", "Model A or B not found.")
+        try:
+            return worker.run_alignment_sync(
+                {
+                    "benign_prompts_b": list(body.benign_prompts_b),
+                    "label_a": _resolve_display_name(root, ra, ra["manifest"]),
+                    "label_b": _resolve_display_name(root, rb, rb["manifest"]),
+                    "model_a_dir": str(root / ra["relpath"]),
+                    "model_b_dir": str(root / rb["relpath"]),
+                    "novel_req_id": f"aln-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "prompts": list(body.prompts),
+                    "refusal_prompts_a": list(body.refusal_prompts_a),
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "ALIGNMENT_FAILED", str(exc)) from exc
+
+    # --- 6. Multi-Turn KV-Cache Refusal / Re-Emergence Tracer ---
+    @app.post("/api/v1/trace/multiturn")
+    def multiturn_trace_endpoint(body: MultiTurnTraceIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_multiturn_sync(
+                {
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"mt-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "refusal_cutoff": body.refusal_cutoff,
+                    "steering": body.steering.model_dump() if body.steering else None,
+                    "turns": [t.model_dump() for t in body.turns],
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "MULTITURN_FAILED", str(exc)) from exc
+
+    # --- 8. Standalone Reproducible Python Script Export ---
+    @app.post("/api/v1/reports/script")
+    def export_repro_script_endpoint(body: ReproScriptIn, request: Request):
+        _authorized_request(request)
+        code = generate_repro_script(
+            experiment_kind=body.experiment_kind,
+            title=body.title,
+            model_name=body.model_name,
+            config=body.config,
+        )
+        safe_fn = re.sub(r"[^A-Za-z0-9._-]+", "_", body.title).strip("_")[:50] or "rexdbg_repro"
+        return Response(
+            content=code.encode("utf-8"),
+            media_type="text/x-python",
+            headers={"Content-Disposition": f'attachment; filename="{safe_fn}.py"'},
+        )
+
+    # --- Publication PDF Report Export ---
+    @app.post("/api/v1/reports/pdf")
+    def export_pdf_report_endpoint(body: PDFReportIn, request: Request):
+        _authorized_request(request)
+        try:
+            pdf_bytes = generate_pdf_report(
+                title=body.title,
+                model_name=body.model_name,
+                sections=body.sections,
+                provenance=hardware_provenance(),
+            )
+        except Exception as exc:
+            raise ApiError(422, "PDF_EXPORT_FAILED", str(exc)) from exc
+        safe_fn = re.sub(r"[^A-Za-z0-9._-]+", "_", body.title).strip("_")[:60] or "rexdbg_report"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{safe_fn}.pdf"'},
+        )
 
     # --- Evaluations & Export ---
     @app.get("/api/v1/evaluations")
