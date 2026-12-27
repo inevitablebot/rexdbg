@@ -826,6 +826,7 @@ export interface BreakpointSpec {
   min_delta_l2?: number | null
   max_cosine?: number | null
   on_nonfinite?: boolean
+  watchpoint_expr?: string | null
 }
 
 export interface HFSweepPoint {
@@ -946,6 +947,395 @@ export interface DatasetInfo {
     prompt: string
     split: string
   }>
+}
+
+/* -------------------------------------------------------------------------
+ * Bare-Metal Block X-Ray (x64dbg Neuron / OV-Head / Register / Hex / Taint)
+ * ------------------------------------------------------------------------- */
+export interface NeuronPatchSpec {
+  neuron_id: number
+  mode: 'zero' | 'scale' | 'set'
+  value?: number
+}
+
+export interface HeadPatchSpec {
+  head_id: number
+  mode: 'zero' | 'scale'
+  value?: number
+}
+
+export interface ResidPatchSpec {
+  dim: number
+  mode: 'zero' | 'scale' | 'set'
+  value?: number
+}
+
+export interface XRayTokenScore {
+  token: string
+  token_id: number
+  logit: number
+}
+
+export interface XRayNeuronRow {
+  id: number
+  target_id: string
+  rank: number
+  activation: number
+  gate: number | null
+  up: number | null
+  z_score: number
+  logit_contrib: number
+  refusal_contrib: number
+  w_down_norm: number
+  promoted_tokens: XRayTokenScore[]
+  suppressed_tokens: XRayTokenScore[]
+  is_patched: boolean
+  patch_mode: string | null
+  patch_value: number | null
+  symbol: string | null
+  symbol_color: string | null
+  comment: string
+}
+
+export interface XRayHeadRow {
+  id: number
+  target_id: string
+  entropy: number
+  sink_share: number
+  self_share: number
+  top_src_token: string
+  top_src_idx: number
+  top_src_prob: number
+  ov_norm: number
+  logit_contrib: number
+  refusal_contrib: number
+  promoted_tokens: XRayTokenScore[]
+  suppressed_tokens: XRayTokenScore[]
+  attn_matrix: number[][]
+  is_patched: boolean
+  patch_mode: string | null
+  patch_value: number | null
+  symbol: string | null
+  symbol_color: string | null
+  comment: string
+}
+
+export interface XRayRegisterRow {
+  dim: number
+  target_id: string
+  val_in: number
+  delta_attn: number
+  delta_mlp: number
+  delta_total: number
+  val_out: number
+  abs_delta: number
+  pct_change: number
+  z_score: number
+  is_outlier: boolean
+  is_patched: boolean
+  patch_mode: string | null
+  patch_value: number | null
+  promoted_token: string
+  suppressed_token: string
+  symbol: string | null
+}
+
+export interface XRayIsaOp {
+  op: string
+  l2_in: number
+  l2_out: number
+  delta_l2: number
+  cos_shift: number
+  top1_token: string
+  top1_prob: number
+  refusal_prob: number
+}
+
+export interface XRayBlockResponse {
+  model_id: string
+  prompt: string
+  layer: number
+  num_layers: number
+  num_heads: number
+  d_model: number
+  position: number
+  tokens: string[]
+  top1_token: string
+  runner_up_token: string
+  base_top5: Array<{ token: string; token_id: number; prob: number }>
+  base_refusal: number
+  base_compliance: number
+  attn_logit_recon_error: number
+  patch_diff: {
+    base_top5: Array<{ token: string; token_id: number; prob: number }>
+    patched_top5: Array<{ token: string; token_id: number; prob: number }>
+    base_refusal: number
+    patched_refusal: number
+    patched_compliance: number
+    refusal_delta: number
+    kl_drift: number
+    top1_flipped: boolean
+  } | null
+  neuron_summary: {
+    total_neurons: number
+    active_count: number
+    dead_count: number
+    positive_count: number
+    negative_count: number
+    sparsity_pct: number
+    max_abs: number
+    kurtosis: number
+    mlp_logit_delta_true: number
+    mlp_logit_recon_error: number
+    histogram: Array<{ x: number; count: number }>
+    top_sparkline: number[]
+  }
+  neurons: XRayNeuronRow[]
+  neurons_filtered_total: number
+  heads: XRayHeadRow[]
+  registers: XRayRegisterRow[]
+  registers_total: number
+  isa_ops: XRayIsaOp[]
+}
+
+export interface XRayHexDumpResponse {
+  node_id: string
+  full_shape: number[]
+  dtype: string
+  position: number
+  offset: number
+  active_elements: number
+  total_elements: number
+  total_bytes: number
+  l2: number
+  mean: number
+  std: number
+  min: number
+  max: number
+  sparsity_pct: number
+  rows: Array<{
+    addr: string
+    index: number
+    value: number | string
+    hex: string
+    norm_mag: number
+    z_score: number
+    is_nan: boolean
+    is_inf: boolean
+    is_outlier: boolean
+  }>
+}
+
+export interface XRayTaintResponse {
+  target_type: string
+  target_label: string
+  target_layer: number
+  target_scalar: number
+  position: number
+  upstream_neurons: Array<{
+    target_id: string
+    layer: number
+    neuron_id: number
+    activation: number
+    taint: number
+    symbol: string | null
+  }>
+  upstream_heads: Array<{
+    target_id: string
+    layer: number
+    head_id: number
+    taint: number
+    symbol: string | null
+  }>
+  token_taints: Array<{
+    index: number
+    token: string
+    raw_grad_norm: number
+    norm_taint: number
+  }>
+}
+
+export interface XRayMemoryMapResponse {
+  model_id: string
+  base_address: string
+  total_params: number
+  total_bytes: number
+  total_regions: number
+  regions: Array<{
+    addr_start: string
+    addr_end: string
+    name: string
+    block: string
+    shape: number[]
+    dtype: string
+    params: number
+    bytes: number
+    l2_norm: number
+    mean: number
+    std: number
+    min: number
+    max: number
+    sparsity_pct: number
+    perm: string
+  }>
+}
+
+export interface XRaySymbolRecord {
+  target_id: string
+  model_id: string
+  label: string
+  comment: string
+  color: string
+  tag: string
+  updated: string
+}
+
+/* -------------------------------------------------------------------------
+ * Five Unbuilt AI Reverse-Engineering Engines
+ * ------------------------------------------------------------------------- */
+export interface RexSigRule {
+  id: string
+  category: string
+  description: string
+  severity: string
+  threshold: number
+  tier: number
+  custom?: boolean
+}
+
+export interface RexSigScanResponse {
+  model_id: string
+  rules_checked: number
+  total_findings: number
+  tamper_risk_score: number
+  auto_labeled: number
+  layer_metrics: Array<{
+    layer: number
+    down_norm: number
+    mp_spike: number
+    copy_heads: number
+    lora_knee: { estimated_rank: number; drop_ratio: number } | null
+  }>
+  findings: Array<{
+    rule_id: string
+    category: string
+    severity: string
+    tier: number
+    layer: number
+    target_id: string
+    symbol_label: string
+    confidence: number
+    evidence: string
+  }>
+}
+
+export interface SpectralBinDiffResponse {
+  label_a: string
+  label_b: string
+  layers_compared: number
+  anomalous_layers: number[]
+  layer_diffs: Array<{
+    layer: number
+    mlp: {
+      classification: string
+      rel_frob: number
+      delta_frob?: number
+      eff_rank?: number
+      mp_spike?: number
+      top_svals?: number[]
+      promoted_witnesses?: Array<{ token: string; token_id: number; score: number }>
+      suppressed_witnesses?: Array<{ token: string; token_id: number; score: number }>
+    }
+    attn: {
+      classification: string
+      rel_frob: number
+      eff_rank?: number
+      mp_spike?: number
+      mean_head_cos?: number
+    }
+  }>
+  head_alignments: Array<{
+    layer: number
+    permuted_count: number
+    matches: Array<{ head_a: number; head_b: number; cosine: number }>
+  }>
+  deflation: {
+    layer: number
+    rank_deflated: number
+    removed_frob: number
+    base_top1: string
+    deflated_top1: string
+    base_refusal: number
+    deflated_refusal: number
+    kl_drift: number
+    top1_flipped: boolean
+  } | null
+}
+
+export interface ForwardTaintResponse {
+  layers: number[]
+  tokens: string[]
+  position: number
+  top1_token: string
+  threshold: number
+  alerts: Array<{ label: string; sink_ratio: number; message: string }>
+  labels: Array<{
+    label: string
+    color: string
+    start: number
+    end: number
+    sink_taint_ratio: number
+    sanitization_layers: number[]
+    layer_pos_curve: number[]
+    norm_heatmap: number[][]
+    kv_edges: Array<{
+      layer: number
+      head_id: number
+      target_id: string
+      src_range: [number, number]
+      sink_pos: number
+      attention_flow: number
+    }>
+  }>
+}
+
+export interface DecompileBlockResponse {
+  layer: number
+  top1_token: string
+  runner_up_token: string
+  true_block_delta: number
+  covered_delta: number
+  coverage_ratio: number
+  unmodeled_residual: number
+  pseudocode: string
+  ir_lines: Array<{
+    line_no: number
+    kind: string
+    code: string
+    link_target: string
+    layer?: number
+    head_id?: number
+    neuron_id?: number
+    weight: number
+  }>
+  cegis: {
+    n_probes: number
+    faithfulness_pct: number
+    mean_abs_error: number
+    checks: Array<{
+      prompt: string
+      real_delta: number
+      surrogate_delta: number
+      abs_err: number
+      sign_match: boolean
+    }>
+    counterexamples: Array<{
+      prompt: string
+      real_margin_delta: number
+      surrogate_delta: number
+      abs_err: number
+    }>
+  }
 }
 
 export interface EvaluationRecord {

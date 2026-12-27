@@ -11,30 +11,43 @@ import type {
   CounterfactualInterventionSpec,
   DASMeta,
   DatasetInfo,
+  DecompileBlockResponse,
   DeepRefusalBenchmarkResponse,
   DeltaBranchMeta,
   EvaluationRecord,
+  ForwardTaintResponse,
   HFExportResponse,
   HFSweepResponse,
+  HeadPatchSpec,
   InboxCandidate,
   InvestigateResponse,
   LedgerEntry,
   ModelGraph,
   ModelSummary,
   MultiTurnTraceResponse,
+  NeuronPatchSpec,
   NullControlResponse,
   OptimalAblationResponse,
   ParityAuditResponse,
   PatchingTraceResponse,
   PluginRegistryResponse,
+  ResidPatchSpec,
+  RexSigRule,
+  RexSigScanResponse,
   RunSummary,
   SAEMeta,
   SnapshotSliceResponse,
+  SpectralBinDiffResponse,
   SteeringSpec,
   SteeringVectorMeta,
   TraceEvent,
   TunedLensApplyResponse,
   TunedLensMeta,
+  XRayBlockResponse,
+  XRayHexDumpResponse,
+  XRayMemoryMapResponse,
+  XRaySymbolRecord,
+  XRayTaintResponse,
 } from './types'
 
 export class ApiClientError extends Error {
@@ -809,4 +822,130 @@ export async function createEvaluation(payload: {
 
 export async function fetchEvaluation(evalId: string): Promise<EvaluationRecord> {
   return request<EvaluationRecord>(`/evaluations/${encodeURIComponent(evalId)}`)
+}
+
+export async function runXRayBlock(payload: {
+  model_id: string
+  prompt: string
+  layer: number
+  position?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  neuron_patches?: NeuronPatchSpec[]
+  head_patches?: HeadPatchSpec[]
+  resid_patches?: ResidPatchSpec[]
+  neuron_sort?: 'abs_logit' | 'activation' | 'refusal_push' | 'refusal_abs' | 'neuron_id' | 'gate' | 'patched'
+  neuron_filter?: string
+  neuron_offset?: number
+  neuron_limit?: number
+  resid_sort?: 'abs_delta' | 'dim' | 'abs_out' | 'abs_attn' | 'abs_mlp'
+  resid_offset?: number
+  resid_limit?: number
+}): Promise<XRayBlockResponse> {
+  return request<XRayBlockResponse>('/xray/block', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runXRayHexDump(payload: {
+  model_id: string
+  prompt: string
+  node_id: string
+  position?: number | null
+  offset?: number
+  count?: number
+  sort_mode?: 'addr' | 'abs' | 'desc' | 'asc'
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<XRayHexDumpResponse> {
+  return request<XRayHexDumpResponse>('/xray/hexdump', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runXRayTaint(payload: {
+  model_id: string
+  prompt: string
+  target_type: 'token' | 'neuron' | 'head' | 'refusal'
+  target_layer?: number | null
+  target_id?: number | null
+  position?: number | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  top_k?: number
+}): Promise<XRayTaintResponse> {
+  return request<XRayTaintResponse>('/xray/taint', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function fetchXRayMemoryMap(modelId: string): Promise<XRayMemoryMapResponse> {
+  return request<XRayMemoryMapResponse>(`/xray/memory-map?model_id=${encodeURIComponent(modelId)}`)
+}
+
+export async function fetchXRaySymbols(modelId: string): Promise<XRaySymbolRecord[]> {
+  const res = await request<{ symbols: XRaySymbolRecord[] }>(`/xray/symbols?model_id=${encodeURIComponent(modelId)}`)
+  return res.symbols
+}
+
+export async function upsertXRaySymbol(payload: {
+  model_id: string
+  target_id: string
+  label: string
+  comment?: string
+  color?: string
+  tag?: string
+}): Promise<XRaySymbolRecord> {
+  return request<XRaySymbolRecord>('/xray/symbols', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function deleteXRaySymbol(modelId: string, targetId: string): Promise<{ deleted: boolean; target_id: string }> {
+  return request(`/xray/symbols/${encodeURIComponent(targetId)}?model_id=${encodeURIComponent(modelId)}`, { method: 'DELETE' })
+}
+
+export async function fetchRexSigRules(): Promise<RexSigRule[]> {
+  const res = await request<{ rules: RexSigRule[] }>('/rexsig/rules')
+  return res.rules
+}
+
+export async function saveRexSigRule(payload: Omit<RexSigRule, 'custom'>): Promise<RexSigRule> {
+  return request<RexSigRule>('/rexsig/rules', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runRexSigScan(payload: {
+  model_id: string
+  run_microprobes?: boolean
+  auto_label_symbols?: boolean
+}): Promise<RexSigScanResponse> {
+  return request<RexSigScanResponse>('/rexsig/scan', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runSpectralBinDiff(payload: {
+  model_a_id: string
+  model_b_id: string
+  deflate_layer?: number | null
+  deflate_rank?: number
+  witness_prompt?: string | null
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+}): Promise<SpectralBinDiffResponse> {
+  return request<SpectralBinDiffResponse>('/bindiff/spectral', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runForwardTaint(payload: {
+  model_id: string
+  prompt: string
+  source_spans: Array<{ label: string; start: number; end: number; color?: string }>
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  n_probes?: number
+  threshold?: number
+  seed?: number
+}): Promise<ForwardTaintResponse> {
+  return request<ForwardTaintResponse>('/taint/forward', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function runDecompileBlock(payload: {
+  model_id: string
+  prompt: string
+  layer: number
+  prompt_mode?: 'auto' | 'chat' | 'raw'
+  top_neurons?: number
+  top_heads?: number
+  extra_prompts?: string[]
+}): Promise<DecompileBlockResponse> {
+  return request<DecompileBlockResponse>('/decompile/block', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export async function validateWatchpoint(expr: string): Promise<{ valid: boolean; expr: string; error?: string }> {
+  return request('/watchpoint/validate', { method: 'POST', body: JSON.stringify({ expr }) })
 }

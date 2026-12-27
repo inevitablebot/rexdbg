@@ -8,6 +8,7 @@ from typing import Callable
 import torch
 
 from rexdbg.runtime.trace import position_l2
+from rexdbg.watchpoint_dsl import compile_watchpoint, eval_watchpoint
 
 Boundary = Callable[[str, torch.Tensor], torch.Tensor]
 
@@ -21,6 +22,7 @@ class Breakpoint:
     on_nonfinite: bool = False
     min_delta_l2: float | None = None
     max_cosine: float | None = None
+    watchpoint_expr: str | None = None
 
     def __post_init__(self) -> None:
         if self.min_l2 is not None and (not math.isfinite(self.min_l2) or self.min_l2 < 0):
@@ -35,10 +37,21 @@ class Breakpoint:
             raise ValueError("unsupported delta_l2 breakpoint threshold")
         if self.max_cosine is not None and (not math.isfinite(self.max_cosine) or not (-1.0 <= self.max_cosine <= 1.0)):
             raise ValueError("unsupported cosine breakpoint threshold")
+        if self.watchpoint_expr is not None and self.watchpoint_expr.strip():
+            compile_watchpoint(self.watchpoint_expr)
 
     def matches(self, node: str, stats: dict) -> bool:
         if node != self.node:
             return False
+        if self.watchpoint_expr is not None and self.watchpoint_expr.strip():
+            dsl_stats = {
+                **stats,
+                "cos": stats.get("cosine"),
+                "nan_or_inf": int(stats.get("nonfinite") or 0) > 0,
+                "refusal": stats.get("refuse_prob"),
+            }
+            if not eval_watchpoint(self.watchpoint_expr, dsl_stats):
+                return False
         if self.on_nonfinite and int(stats.get("nonfinite") or 0) > 0:
             return True
         if self.min_l2 is not None:
@@ -70,6 +83,7 @@ class Breakpoint:
             and self.min_entropy is None
             and self.min_delta_l2 is None
             and self.max_cosine is None
+            and not (self.watchpoint_expr and self.watchpoint_expr.strip())
         ):
             return int(stats.get("nonfinite") or 0) > 0
         return True

@@ -13,6 +13,7 @@ import { CompareView } from './features/compare/CompareView'
 import { EvaluationView } from './features/compare/EvaluationView'
 import { ResearchStudioView } from './features/studio/ResearchStudioView'
 import { CommandPalette } from './features/command/CommandPalette'
+import { BlockXRayView } from './features/xray/BlockXRayView'
 
 export function App() {
   const {
@@ -161,6 +162,7 @@ export function App() {
               </>
             )}
 
+            {activeTab === 'xray' && <BlockXRayView />}
             {activeTab === 'compare' && <CompareView />}
             {activeTab === 'evaluate' && <EvaluationView />}
             {activeTab === 'studio' && <ResearchStudioView />}

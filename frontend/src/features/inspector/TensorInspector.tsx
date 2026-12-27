@@ -29,6 +29,7 @@ export function TensorInspector({ open, onClose }: TensorInspectorProps) {
     promptMode,
     setActiveTab,
     setStudioSubTab,
+    openInXRay,
     setReportSection,
   } = useDebuggerStore()
 
@@ -259,6 +260,24 @@ export function TensorInspector({ open, onClose }: TensorInspectorProps) {
             </span>
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {selectedNode && (
+              <button
+                className="xray-micro-btn"
+                data-testid="btn-inspector-open-xray"
+                style={{ color: '#00ff9c', borderColor: 'rgba(0,255,156,0.45)', fontSize: 9 }}
+                onClick={() => {
+                  const m = /^blocks\.(\d+)\./.exec(selectedNode)
+                  openInXRay({
+                    layer: m ? Number(m[1]) : 0,
+                    subTab: selectedNode.endsWith('.probs') ? 'heads' : selectedNode.endsWith('.expand') || selectedNode.endsWith('.mlp') ? 'cpu' : 'hex',
+                    hexNode: selectedNode,
+                  })
+                }}
+                title="Open this block in bare-metal x64dbg X-Ray (every neuron, OV head, registers, IEEE-754 hex dump)"
+              >
+                X-RAY
+              </button>
+            )}
             {selectedMutable && selectedNode && (
               <button
                 className={`power-switch-btn ${selectedIsDisabled ? 'is-off' : ''}`}

@@ -1,0 +1,1620 @@
+**
+(rexdbg_paper.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-02-24> (article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(size10.clo
+File: size10.clo 2021/10/04 v1.4n Standard LaTeX file (size option)
+)
+\c@part=\count181
+\c@section=\count182
+\c@subsection=\count183
+\c@subsubsection=\count184
+\c@paragraph=\count185
+\c@subparagraph=\count186
+\c@figure=\count187
+\c@table=\count188
+\abovecaptionskip=\skip47
+\belowcaptionskip=\skip48
+\bibindent=\dimen138
+) (geometry.sty
+Package: geometry 2020/01/02 v5.9 Page Geometry
+ (keyval.sty
+Package: keyval 2014/10/28 v1.15 key=value parser (DPC)
+\KV@toks@=\toks16
+) (ifvtex.sty
+Package: ifvtex 2019/10/25 v1.7 ifvtex legacy package. Use iftex instead.
+ (iftex.sty
+Package: iftex 2022/02/03 v1.0f TeX engine tests
+))
+\Gm@cnth=\count189
+\Gm@cntv=\count190
+\c@Gm@tempcnt=\count191
+\Gm@bindingoffset=\dimen139
+\Gm@wd@mp=\dimen140
+\Gm@odd@mp=\dimen141
+\Gm@even@mp=\dimen142
+\Gm@layoutwidth=\dimen143
+\Gm@layoutheight=\dimen144
+\Gm@layouthoffset=\dimen145
+\Gm@layoutvoffset=\dimen146
+\Gm@dimlist=\toks17
+) (fontenc.sty
+Package: fontenc 2021/04/29 v2.0v Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+lmr on input line 11
+2.
+(t1lmr.fd
+File: t1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)) (lmodern.sty
+Package: lmodern 2015/05/01 v1.6.1 Latin Modern Fonts
+LaTeX Font Info:    Overwriting symbol font `operators' in version `normal'
+(Font)                  OT1/cmr/m/n --> OT1/lmr/m/n on input line 22.
+LaTeX Font Info:    Overwriting symbol font `letters' in version `normal'
+(Font)                  OML/cmm/m/it --> OML/lmm/m/it on input line 23.
+LaTeX Font Info:    Overwriting symbol font `symbols' in version `normal'
+(Font)                  OMS/cmsy/m/n --> OMS/lmsy/m/n on input line 24.
+LaTeX Font Info:    Overwriting symbol font `largesymbols' in version `normal'
+(Font)                  OMX/cmex/m/n --> OMX/lmex/m/n on input line 25.
+LaTeX Font Info:    Overwriting symbol font `operators' in version `bold'
+(Font)                  OT1/cmr/bx/n --> OT1/lmr/bx/n on input line 26.
+LaTeX Font Info:    Overwriting symbol font `letters' in version `bold'
+(Font)                  OML/cmm/b/it --> OML/lmm/b/it on input line 27.
+LaTeX Font Info:    Overwriting symbol font `symbols' in version `bold'
+(Font)                  OMS/cmsy/b/n --> OMS/lmsy/b/n on input line 28.
+LaTeX Font Info:    Overwriting symbol font `largesymbols' in version `bold'
+(Font)                  OMX/cmex/m/n --> OMX/lmex/m/n on input line 29.
+LaTeX Font Info:    Overwriting math alphabet `\mathbf' in version `normal'
+(Font)                  OT1/cmr/bx/n --> OT1/lmr/bx/n on input line 31.
+LaTeX Font Info:    Overwriting math alphabet `\mathsf' in version `normal'
+(Font)                  OT1/cmss/m/n --> OT1/lmss/m/n on input line 32.
+LaTeX Font Info:    Overwriting math alphabet `\mathit' in version `normal'
+(Font)                  OT1/cmr/m/it --> OT1/lmr/m/it on input line 33.
+LaTeX Font Info:    Overwriting math alphabet `\mathtt' in version `normal'
+(Font)                  OT1/cmtt/m/n --> OT1/lmtt/m/n on input line 34.
+LaTeX Font Info:    Overwriting math alphabet `\mathbf' in version `bold'
+(Font)                  OT1/cmr/bx/n --> OT1/lmr/bx/n on input line 35.
+LaTeX Font Info:    Overwriting math alphabet `\mathsf' in version `bold'
+(Font)                  OT1/cmss/bx/n --> OT1/lmss/bx/n on input line 36.
+LaTeX Font Info:    Overwriting math alphabet `\mathit' in version `bold'
+(Font)                  OT1/cmr/bx/it --> OT1/lmr/bx/it on input line 37.
+LaTeX Font Info:    Overwriting math alphabet `\mathtt' in version `bold'
+(Font)                  OT1/cmtt/m/n --> OT1/lmtt/m/n on input line 38.
+) (microtype.sty
+Package: microtype 2022/03/14 v3.0d Micro-typographical refinements (RS)
+ (etoolbox.sty
+Package: etoolbox 2020/10/05 v2.5k e-TeX tools for LaTeX (JAW)
+\etb@tempcnta=\count192
+)
+\MT@toks=\toks18
+\MT@tempbox=\box50
+\MT@count=\count193
+LaTeX Info: Redefining \noprotrusionifhmode on input line 1027.
+LaTeX Info: Redefining \leftprotrusion on input line 1028.
+LaTeX Info: Redefining \rightprotrusion on input line 1036.
+LaTeX Info: Redefining \textls on input line 1195.
+\MT@outer@kern=\dimen147
+LaTeX Info: Redefining \textmicrotypecontext on input line 1781.
+\MT@listname@count=\count194
+ (microtype-xetex.def
+File: microtype-xetex.def 2022/03/14 v3.0d Definitions specific to xetex (RS)
+LaTeX Info: Redefining \lsstyle on input line 236.
+)
+Package microtype Info: Loading configuration file microtype.cfg.
+
+(microtype.cfg
+File: microtype.cfg 2022/03/14 v3.0d microtype main configuration file (RS)
+)) (amsmath.sty
+Package: amsmath 2021/10/15 v2.17l AMS math features
+\@mathmargin=\skip49
+
+For additional information on amsmath, use the `?' option.
+(amstext.sty
+Package: amstext 2021/08/26 v2.01 AMS text
+ (amsgen.sty
+File: amsgen.sty 1999/11/30 v2.0 generic functions
+\@emptytoks=\toks19
+\ex@=\dimen148
+)) (amsbsy.sty
+Package: amsbsy 1999/11/29 v1.2d Bold Symbols
+\pmbraise@=\dimen149
+) (amsopn.sty
+Package: amsopn 2021/08/26 v2.02 operator names
+)
+\inf@bad=\count195
+LaTeX Info: Redefining \frac on input line 234.
+\uproot@=\count196
+\leftroot@=\count197
+LaTeX Info: Redefining \overline on input line 399.
+\classnum@=\count198
+\DOTSCASE@=\count199
+LaTeX Info: Redefining \ldots on input line 496.
+LaTeX Info: Redefining \dots on input line 499.
+LaTeX Info: Redefining \cdots on input line 620.
+\Mathstrutbox@=\box51
+\strutbox@=\box52
+\big@size=\dimen150
+LaTeX Font Info:    Redeclaring font encoding OML on input line 743.
+LaTeX Font Info:    Redeclaring font encoding OMS on input line 744.
+\macc@depth=\count266
+\c@MaxMatrixCols=\count267
+\dotsspace@=\muskip16
+\c@parentequation=\count268
+\dspbrk@lvl=\count269
+\tag@help=\toks20
+\row@=\count270
+\column@=\count271
+\maxfields@=\count272
+\andhelp@=\toks21
+\eqnshift@=\dimen151
+\alignsep@=\dimen152
+\tagshift@=\dimen153
+\tagwidth@=\dimen154
+\totwidth@=\dimen155
+\lineht@=\dimen156
+\@envbody=\toks22
+\multlinegap=\skip50
+\multlinetaggap=\skip51
+\mathdisplay@stack=\toks23
+LaTeX Info: Redefining \[ on input line 2938.
+LaTeX Info: Redefining \] on input line 2939.
+) (amssymb.sty
+Package: amssymb 2013/01/14 v3.01 AMS font symbols
+
+(amsfonts.sty
+Package: amsfonts 2013/01/14 v3.01 Basic AMSFonts support
+\symAMSa=\mathgroup4
+\symAMSb=\mathgroup5
+LaTeX Font Info:    Redeclaring math symbol \hbar on input line 98.
+LaTeX Font Info:    Overwriting math alphabet `\mathfrak' in version `bold'
+(Font)                  U/euf/m/n --> U/euf/b/n on input line 106.
+)) (booktabs.sty
+Package: booktabs 2020/01/12 v1.61803398 Publication quality tables
+\heavyrulewidth=\dimen157
+\lightrulewidth=\dimen158
+\cmidrulewidth=\dimen159
+\belowrulesep=\dimen160
+\belowbottomsep=\dimen161
+\aboverulesep=\dimen162
+\abovetopsep=\dimen163
+\cmidrulesep=\dimen164
+\cmidrulekern=\dimen165
+\defaultaddspace=\dimen166
+\@cmidla=\count273
+\@cmidlb=\count274
+\@aboverulesep=\dimen167
+\@belowrulesep=\dimen168
+\@thisruleclass=\count275
+\@lastruleclass=\count276
+\@thisrulewidth=\dimen169
+) (multirow.sty
+Package: multirow 2021/03/15 v2.8 Span multiple rows of a table
+\multirow@colwidth=\skip52
+\multirow@cntb=\count277
+\multirow@dima=\skip53
+\bigstrutjot=\dimen170
+) (array.sty
+Package: array 2021/10/04 v2.5f Tabular extension package (FMi)
+\col@sep=\dimen171
+\ar@mcellbox=\box53
+\extrarowheight=\dimen172
+\NC@list=\toks24
+\extratabsurround=\skip54
+\backup@length=\skip55
+\ar@cellbox=\box54
+) (xcolor.sty
+Package: xcolor 2021/10/31 v2.13 LaTeX color extensions (UK)
+
+(color.cfg
+File: color.cfg 2016/01/02 v1.6 sample color configuration
+)
+Package xcolor Info: Driver file: xetex.def on input line 227.
+ (xetex.def
+File: xetex.def 2021/03/18 v5.0k Graphics/color driver for xetex
+)
+Package xcolor Info: Model `cmy' substituted by `cmy0' on input line 1352.
+Package xcolor Info: Model `RGB' extended on input line 1368.
+Package xcolor Info: Model `HTML' substituted by `rgb' on input line 1370.
+Package xcolor Info: Model `Hsb' substituted by `hsb' on input line 1371.
+Package xcolor Info: Model `tHsb' substituted by `hsb' on input line 1372.
+Package xcolor Info: Model `HSB' substituted by `hsb' on input line 1373.
+Package xcolor Info: Model `Gray' substituted by `gray' on input line 1374.
+Package xcolor Info: Model `wave' substituted by `hsb' on input line 1375.
+) (graphicx.sty
+Package: graphicx 2021/09/16 v1.2d Enhanced LaTeX Graphics (DPC,SPQR)
+ (graphics.sty
+Package: graphics 2021/03/04 v1.4d Standard LaTeX Graphics (DPC,SPQR)
+ (trig.sty
+Package: trig 2021/08/11 v1.11 sin cos tan (DPC)
+) (graphics.cfg
+File: graphics.cfg 2016/06/04 v1.11 sample graphics configuration
+)
+Package graphics Info: Driver file: xetex.def on input line 107.
+)
+\Gin@req@height=\dimen173
+\Gin@req@width=\dimen174
+) (tikz.sty (pgf.sty (pgfrcs.sty (pgfutil-common.tex
+\pgfutil@everybye=\toks25
+\pgfutil@tempdima=\dimen175
+\pgfutil@tempdimb=\dimen176
+ (pgfutil-common-lists.tex)) (pgfutil-latex.def
+\pgfutil@abb=\box55
+) (pgfrcs.code.tex (pgf.revision.tex)
+Package: pgfrcs 2021/05/15 v3.1.9a (3.1.9a)
+))
+Package: pgf 2021/05/15 v3.1.9a (3.1.9a)
+ (pgfcore.sty
+(pgfsys.sty (pgfsys.code.tex
+Package: pgfsys 2021/05/15 v3.1.9a (3.1.9a)
+ (pgfkeys.code.tex
+\pgfkeys@pathtoks=\toks26
+\pgfkeys@temptoks=\toks27
+ (pgfkeysfiltered.code.tex
+\pgfkeys@tmptoks=\toks28
+))
+\pgf@x=\dimen177
+\pgf@y=\dimen178
+\pgf@xa=\dimen179
+\pgf@ya=\dimen180
+\pgf@xb=\dimen181
+\pgf@yb=\dimen182
+\pgf@xc=\dimen183
+\pgf@yc=\dimen184
+\pgf@xd=\dimen185
+\pgf@yd=\dimen186
+\w@pgf@writea=\write3
+\r@pgf@reada=\read2
+\c@pgf@counta=\count278
+\c@pgf@countb=\count279
+\c@pgf@countc=\count280
+\c@pgf@countd=\count281
+\t@pgf@toka=\toks29
+\t@pgf@tokb=\toks30
+\t@pgf@tokc=\toks31
+\pgf@sys@id@count=\count282
+
+(pgf.cfg
+File: pgf.cfg 2021/05/15 v3.1.9a (3.1.9a)
+)
+Driver file for pgf: pgfsys-xetex.def
+ (pgfsys-xetex.def
+File: pgfsys-xetex.def 2021/05/15 v3.1.9a (3.1.9a)
+ (pgfsys-dvipdfmx.def
+File: pgfsys-dvipdfmx.def 2021/05/15 v3.1.9a (3.1.9a)
+ (pgfsys-common-pdf.def
+File: pgfsys-common-pdf.def 2021/05/15 v3.1.9a (3.1.9a)
+)
+\pgfsys@objnum=\count283
+)))
+(pgfsyssoftpath.code.tex
+File: pgfsyssoftpath.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfsyssoftpath@smallbuffer@items=\count284
+\pgfsyssoftpath@bigbuffer@items=\count285
+) (pgfsysprotocol.code.tex
+File: pgfsysprotocol.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)) (pgfcore.code.tex
+Package: pgfcore 2021/05/15 v3.1.9a (3.1.9a)
+
+(pgfmath.code.tex (pgfmathcalc.code.tex (pgfmathutil.code.tex)
+(pgfmathparser.code.tex
+\pgfmath@dimen=\dimen187
+\pgfmath@count=\count286
+\pgfmath@box=\box56
+\pgfmath@toks=\toks32
+\pgfmath@stack@operand=\toks33
+\pgfmath@stack@operation=\toks34
+) (pgfmathfunctions.code.tex
+(pgfmathfunctions.basic.code.tex) (pgfmathfunctions.trigonometric.code.tex)
+(pgfmathfunctions.random.code.tex) (pgfmathfunctions.comparison.code.tex)
+(pgfmathfunctions.base.code.tex) (pgfmathfunctions.round.code.tex)
+(pgfmathfunctions.misc.code.tex) (pgfmathfunctions.integerarithmetics.code.tex)
+)) (pgfmathfloat.code.tex
+\c@pgfmathroundto@lastzeros=\count287
+)) (pgfint.code.tex) (pgfcorepoints.code.tex
+File: pgfcorepoints.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@picminx=\dimen188
+\pgf@picmaxx=\dimen189
+\pgf@picminy=\dimen190
+\pgf@picmaxy=\dimen191
+\pgf@pathminx=\dimen192
+\pgf@pathmaxx=\dimen193
+\pgf@pathminy=\dimen194
+\pgf@pathmaxy=\dimen195
+\pgf@xx=\dimen196
+\pgf@xy=\dimen197
+\pgf@yx=\dimen198
+\pgf@yy=\dimen199
+\pgf@zx=\dimen256
+\pgf@zy=\dimen257
+)
+(pgfcorepathconstruct.code.tex
+File: pgfcorepathconstruct.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@path@lastx=\dimen258
+\pgf@path@lasty=\dimen259
+) (pgfcorepathusage.code.tex
+File: pgfcorepathusage.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@shorten@end@additional=\dimen260
+\pgf@shorten@start@additional=\dimen261
+)
+(pgfcorescopes.code.tex
+File: pgfcorescopes.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfpic=\box57
+\pgf@hbox=\box58
+\pgf@layerbox@main=\box59
+\pgf@picture@serial@count=\count288
+) (pgfcoregraphicstate.code.tex
+File: pgfcoregraphicstate.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgflinewidth=\dimen262
+)
+(pgfcoretransformations.code.tex
+File: pgfcoretransformations.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@pt@x=\dimen263
+\pgf@pt@y=\dimen264
+\pgf@pt@temp=\dimen265
+) (pgfcorequick.code.tex
+File: pgfcorequick.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)
+(pgfcoreobjects.code.tex
+File: pgfcoreobjects.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+) (pgfcorepathprocessing.code.tex
+File: pgfcorepathprocessing.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)
+(pgfcorearrows.code.tex
+File: pgfcorearrows.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfarrowsep=\dimen266
+) (pgfcoreshade.code.tex
+File: pgfcoreshade.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@max=\dimen267
+\pgf@sys@shading@range@num=\count289
+\pgf@shadingcount=\count290
+) (pgfcoreimage.code.tex
+File: pgfcoreimage.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+
+(pgfcoreexternal.code.tex
+File: pgfcoreexternal.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfexternal@startupbox=\box60
+)) (pgfcorelayers.code.tex
+File: pgfcorelayers.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)
+(pgfcoretransparency.code.tex
+File: pgfcoretransparency.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+) (pgfcorepatterns.code.tex
+File: pgfcorepatterns.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+) (pgfcorerdf.code.tex
+File: pgfcorerdf.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+))) (pgfmoduleshapes.code.tex
+File: pgfmoduleshapes.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfnodeparttextbox=\box61
+) (pgfmoduleplot.code.tex
+File: pgfmoduleplot.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)
+(pgfcomp-version-0-65.sty
+Package: pgfcomp-version-0-65 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@nodesepstart=\dimen268
+\pgf@nodesepend=\dimen269
+) (pgfcomp-version-1-18.sty
+Package: pgfcomp-version-1-18 2021/05/15 v3.1.9a (3.1.9a)
+)) (pgffor.sty (pgfkeys.sty (pgfkeys.code.tex)) (pgfmath.sty (pgfmath.code.tex)
+) (pgffor.code.tex
+Package: pgffor 2021/05/15 v3.1.9a (3.1.9a)
+
+(pgfmath.code.tex)
+\pgffor@iter=\dimen270
+\pgffor@skip=\dimen271
+\pgffor@stack=\toks35
+\pgffor@toks=\toks36
+)) (tikz.code.tex
+Package: tikz 2021/05/15 v3.1.9a (3.1.9a)
+ (pgflibraryplothandlers.code.tex
+File: pgflibraryplothandlers.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@plot@mark@count=\count291
+\pgfplotmarksize=\dimen272
+)
+\tikz@lastx=\dimen273
+\tikz@lasty=\dimen274
+\tikz@lastxsaved=\dimen275
+\tikz@lastysaved=\dimen276
+\tikz@lastmovetox=\dimen277
+\tikz@lastmovetoy=\dimen278
+\tikzleveldistance=\dimen279
+\tikzsiblingdistance=\dimen280
+\tikz@figbox=\box62
+\tikz@figbox@bg=\box63
+\tikz@tempbox=\box64
+\tikz@tempbox@bg=\box65
+\tikztreelevel=\count292
+\tikznumberofchildren=\count293
+\tikznumberofcurrentchild=\count294
+\tikz@fig@count=\count295
+
+(pgfmodulematrix.code.tex
+File: pgfmodulematrix.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfmatrixcurrentrow=\count296
+\pgfmatrixcurrentcolumn=\count297
+\pgf@matrix@numberofcolumns=\count298
+)
+\tikz@expandcount=\count299
+ (tikzlibrarytopaths.code.tex
+File: tikzlibrarytopaths.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)))
+(pgflibraryarrows.meta.code.tex
+File: pgflibraryarrows.meta.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgfarrowinset=\dimen281
+\pgfarrowlength=\dimen282
+\pgfarrowwidth=\dimen283
+\pgfarrowlinewidth=\dimen284
+) (tikzlibrarypositioning.code.tex
+File: tikzlibrarypositioning.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)
+(tikzlibraryfit.code.tex
+File: tikzlibraryfit.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+) (tikzlibraryshapes.geometric.code.tex
+File: tikzlibraryshapes.geometric.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+
+(pgflibraryshapes.geometric.code.tex
+File: pgflibraryshapes.geometric.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+)) (tikzlibrarybackgrounds.code.tex
+File: tikzlibrarybackgrounds.code.tex 2021/05/15 v3.1.9a (3.1.9a)
+\pgf@layerbox@background=\box66
+\pgf@layerboxsaved@background=\box67
+)
+(titlesec.sty
+Package: titlesec 2021/07/05 v2.14 Sectioning titles
+\ttl@box=\box68
+\beforetitleunit=\skip56
+\aftertitleunit=\skip57
+\ttl@plus=\dimen285
+\ttl@minus=\dimen286
+\ttl@toksa=\toks37
+\titlewidth=\dimen287
+\titlewidthlast=\dimen288
+\titlewidthfirst=\dimen289
+) (caption.sty
+Package: caption 2022/03/01 v3.6b Customizing captions (AR)
+ (caption3.sty
+Package: caption3 2022/03/17 v2.3b caption3 kernel (AR)
+\caption@tempdima=\dimen290
+\captionmargin=\dimen291
+\caption@leftmargin=\dimen292
+\caption@rightmargin=\dimen293
+\caption@width=\dimen294
+\caption@indent=\dimen295
+\caption@parindent=\dimen296
+\caption@hangindent=\dimen297
+Package caption Info: Standard document class detected.
+)
+\c@caption@flags=\count300
+\c@continuedfloat=\count301
+) (placeins.sty
+Package: placeins 2005/04/18  v 2.2
+) (stfloats.sty
+Package: stfloats 2017/03/27 v3.3 Improve float mechanism and baselineskip sett
+ings
+\@dblbotnum=\count302
+\c@dblbotnumber=\count303
+)
+(fancyhdr.sty
+Package: fancyhdr 2021/01/28 v4.0.1 Extensive control of page headers and foote
+rs
+\f@nch@headwidth=\skip58
+\f@nch@O@elh=\skip59
+\f@nch@O@erh=\skip60
+\f@nch@O@olh=\skip61
+\f@nch@O@orh=\skip62
+\f@nch@O@elf=\skip63
+\f@nch@O@erf=\skip64
+\f@nch@O@olf=\skip65
+\f@nch@O@orf=\skip66
+) (hyperref.sty
+Package: hyperref 2022-02-21 v7.00n Hypertext links for LaTeX
+ (ltxcmds.sty
+Package: ltxcmds 2020-05-10 v1.25 LaTeX kernel commands for general use (HO)
+) (pdftexcmds.sty
+Package: pdftexcmds 2020-06-27 v0.33 Utility functions of pdfTeX for LuaTeX (HO
+)
+ (infwarerr.sty
+Package: infwarerr 2019/12/03 v1.5 Providing info/warning/error messages (HO)
+)
+Package pdftexcmds Info: \pdf@primitive is available.
+Package pdftexcmds Info: \pdf@ifprimitive is available.
+Package pdftexcmds Info: \pdfdraftmode not found.
+)
+(kvsetkeys.sty
+Package: kvsetkeys 2019/12/15 v1.18 Key value parser (HO)
+) (kvdefinekeys.sty
+Package: kvdefinekeys 2019-12-19 v1.6 Define keys (HO)
+) (pdfescape.sty
+Package: pdfescape 2019/12/09 v1.15 Implements pdfTeX's escape features (HO)
+) (hycolor.sty
+Package: hycolor 2020-01-27 v1.10 Color options for hyperref/bookmark (HO)
+)
+(letltxmacro.sty
+Package: letltxmacro 2019/12/03 v1.6 Let assignment for LaTeX macros (HO)
+) (auxhook.sty
+Package: auxhook 2019-12-17 v1.6 Hooks for auxiliary files (HO)
+) (kvoptions.sty
+Package: kvoptions 2020-10-07 v3.14 Key value format for package options (HO)
+)
+\@linkdim=\dimen298
+\Hy@linkcounter=\count304
+\Hy@pagecounter=\count305
+ (pd1enc.def
+File: pd1enc.def 2022-02-21 v7.00n Hyperref: PDFDocEncoding definition (HO)
+) (intcalc.sty
+Package: intcalc 2019/12/15 v1.3 Expandable calculations with integers (HO)
+)
+(etexcmds.sty
+Package: etexcmds 2019/12/15 v1.7 Avoid name clashes with e-TeX commands (HO)
+)
+\Hy@SavedSpaceFactor=\count306
+ (puenc.def
+File: puenc.def 2022-02-21 v7.00n Hyperref: PDF Unicode definition (HO)
+)
+Package hyperref Info: Hyper figures OFF on input line 4137.
+Package hyperref Info: Link nesting OFF on input line 4142.
+Package hyperref Info: Hyper index ON on input line 4145.
+Package hyperref Info: Plain pages OFF on input line 4152.
+Package hyperref Info: Backreferencing OFF on input line 4157.
+Package hyperref Info: Implicit mode ON; LaTeX internals redefined.
+Package hyperref Info: Bookmarks ON on input line 4390.
+\c@Hy@tempcnt=\count307
+ (url.sty
+\Urlmuskip=\muskip17
+Package: url 2013/09/16  ver 3.4  Verb mode for urls, etc.
+)
+LaTeX Info: Redefining \url on input line 4749.
+\XeTeXLinkMargin=\dimen299
+ (bitset.sty
+Package: bitset 2019/12/09 v1.3 Handle bit-vector datatype (HO)
+ (bigintcalc.sty
+Package: bigintcalc 2019/12/15 v1.5 Expandable calculations on big integers (HO
+)
+))
+\Fld@menulength=\count308
+\Field@Width=\dimen300
+\Fld@charsize=\dimen301
+Package hyperref Info: Hyper figures OFF on input line 6027.
+Package hyperref Info: Link nesting OFF on input line 6032.
+Package hyperref Info: Hyper index ON on input line 6035.
+Package hyperref Info: backreferencing OFF on input line 6042.
+Package hyperref Info: Link coloring OFF on input line 6047.
+Package hyperref Info: Link coloring with OCG OFF on input line 6052.
+Package hyperref Info: PDF/A mode OFF on input line 6057.
+LaTeX Info: Redefining \ref on input line 6097.
+LaTeX Info: Redefining \pageref on input line 6101.
+
+(atbegshi-ltx.sty
+Package: atbegshi-ltx 2021/01/10 v1.0c Emulation of the original atbegshi
+package with kernel methods
+)
+\Hy@abspage=\count309
+\c@Item=\count310
+\c@Hfootnote=\count311
+)
+Package hyperref Info: Driver (autodetected): hxetex.
+ (hxetex.def
+File: hxetex.def 2022-02-21 v7.00n Hyperref driver for XeTeX
+ (stringenc.sty
+Package: stringenc 2019/11/29 v1.12 Convert strings between diff. encodings (HO
+)
+)
+\pdfm@box=\box69
+\c@Hy@AnnotLevel=\count312
+\HyField@AnnotCount=\count313
+\Fld@listcount=\count314
+\c@bookmark@seq@number=\count315
+ (rerunfilecheck.sty
+Package: rerunfilecheck 2019/12/05 v1.9 Rerun checks for auxiliary files (HO)
+
+(atveryend-ltx.sty
+Package: atveryend-ltx 2020/08/19 v1.0a Emulation of the original atveryend pac
+kage
+with kernel methods
+) (uniquecounter.sty
+Package: uniquecounter 2019/12/15 v1.4 Provide unlimited unique counter (HO)
+)
+Package uniquecounter Info: New unique counter `rerunfilecheck' on input line 2
+86.
+)
+\Hy@SectionHShift=\skip67
+) (natbib.sty
+Package: natbib 2010/09/13 8.31b (PWD, AO)
+\bibhang=\skip68
+\bibsep=\skip69
+LaTeX Info: Redefining \cite on input line 694.
+\c@NAT@ctr=\count316
+) (l3backend-xetex.def
+File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
+\c__kernel_sys_dvipdfmx_version_int=\count317
+\l__color_backend_stack_int=\count318
+\g__color_backend_stack_int=\count319
+\g__graphics_track_int=\count320
+\l__pdf_internal_box=\box70
+\g__pdf_backend_object_int=\count321
+\g__pdf_backend_annotation_int=\count322
+\g__pdf_backend_link_int=\count323
+)
+(rexdbg_paper.aux)
+\openout1 = `rexdbg_paper.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 60.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 6
+0.
+ (ts1cmr.fd
+File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
+)
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for PD1/pdf/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+LaTeX Font Info:    Checking defaults for PU/pdf/m/n on input line 60.
+LaTeX Font Info:    ... okay on input line 60.
+
+*geometry* driver: auto-detecting
+*geometry* detected driver: xetex
+*geometry* verbose mode - [ preamble ] result:
+* driver: xetex
+* paper: letterpaper
+* layout: <same size as paper>
+* layoutoffset:(h,v)=(0.0pt,0.0pt)
+* modes: 
+* h-part:(L,W,R)=(49.14307pt, 516.00887pt, 49.14307pt)
+* v-part:(T,H,B)=(52.03448pt, 690.90102pt, 52.03448pt)
+* \paperwidth=614.295pt
+* \paperheight=794.96999pt
+* \textwidth=516.00887pt
+* \textheight=690.90102pt
+* \oddsidemargin=-23.12692pt
+* \evensidemargin=-23.12692pt
+* \topmargin=-57.2355pt
+* \headheight=12.0pt
+* \headsep=25.0pt
+* \topskip=10.0pt
+* \footskip=30.0pt
+* \marginparwidth=4.0pt
+* \marginparsep=10.0pt
+* \columnsep=15.89948pt
+* \skip\footins=9.0pt plus 4.0pt minus 2.0pt
+* \hoffset=0.0pt
+* \voffset=0.0pt
+* \mag=1000
+* \@twocolumntrue
+* \@twosidefalse
+* \@mparswitchfalse
+* \@reversemarginfalse
+* (1in=72.27pt=25.4mm, 1cm=28.453pt)
+
+LaTeX Info: Redefining \microtypecontext on input line 60.
+Package microtype Info: Applying patch `item' on input line 60.
+Package microtype Info: Applying patch `toc' on input line 60.
+Package microtype Info: Applying patch `eqnum' on input line 60.
+Package microtype Info: Applying patch `footnote' on input line 60.
+Package microtype Info: Character protrusion enabled (level 2).
+Package microtype Info: Using default protrusion set `alltext'.
+Package microtype Info: No adjustment of tracking.
+Package microtype Info: No adjustment of spacing.
+Package microtype Info: No adjustment of kerning.
+(mt-cmr.cfg
+File: mt-cmr.cfg 2013/05/19 v2.2 microtype config. file: Computer Modern Roman 
+(RS)
+)
+Package caption Info: Begin \AtBeginDocument code.
+Package caption Info: hyperref package is loaded.
+Package caption Info: End \AtBeginDocument code.
+Package hyperref Info: Link coloring OFF on input line 60.
+ (nameref.sty
+Package: nameref 2021-04-02 v2.47 Cross-referencing by name of section
+ (refcount.sty
+Package: refcount 2019/12/15 v3.6 Data extraction from label references (HO)
+) (gettitlestring.sty
+Package: gettitlestring 2019/12/15 v1.6 Cleanup title references (HO)
+)
+\c@section@level=\count324
+)
+LaTeX Info: Redefining \ref on input line 60.
+LaTeX Info: Redefining \pageref on input line 60.
+LaTeX Info: Redefining \nameref on input line 60.
+
+(rexdbg_paper.out) (rexdbg_paper.out)
+\@outlinefile=\write4
+\openout4 = `rexdbg_paper.out'.
+
+LaTeX Font Info:    Trying to load font information for OT1+lmr on input line 6
+3.
+ (ot1lmr.fd
+File: ot1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)
+LaTeX Font Info:    Trying to load font information for OML+lmm on input line 6
+3.
+ (omllmm.fd
+File: omllmm.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)
+LaTeX Font Info:    Trying to load font information for OMS+lmsy on input line 
+63.
+ (omslmsy.fd
+File: omslmsy.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)
+LaTeX Font Info:    Trying to load font information for OMX+lmex on input line 
+63.
+
+(omxlmex.fd
+File: omxlmex.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <12> on input line 63.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <8> on input line 63.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <6> on input line 63.
+LaTeX Font Info:    Trying to load font information for U+msa on input line 63.
+
+ (umsa.fd
+File: umsa.fd 2013/01/14 v3.01 AMS symbols A
+) (mt-msa.cfg
+File: mt-msa.cfg 2006/02/04 v1.1 microtype config. file: AMS symbols (a) (RS)
+)
+LaTeX Font Info:    Trying to load font information for U+msb on input line 63.
+
+ (umsb.fd
+File: umsb.fd 2013/01/14 v3.01 AMS symbols B
+) (mt-msb.cfg
+File: mt-msb.cfg 2005/06/01 v1.0 microtype config. file: AMS symbols (b) (RS)
+)
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <10> on input line 63.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <7> on input line 63.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <5> on input line 63.
+LaTeX Font Info:    Trying to load font information for T1+lmtt on input line 6
+6.
+ (t1lmtt.fd
+File: t1lmtt.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)
+Package microtype Info: Loading generic protrusion settings for font family
+(microtype)             `lmtt' (encoding: T1).
+(microtype)             For optimal results, create family-specific settings.
+(microtype)             See the microtype manual for details.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <9> on input line 68.
+LaTeX Font Info:    Font shape `T1/lmtt/bx/n' in size <9> not available
+(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 68.
+
+Underfull \hbox (badness 3919) in paragraph at lines 68--69
+[]\T1/lmr/m/n/9 We present \T1/lmr/bx/n/9 RexDBG\T1/lmr/m/n/9 , a local-first d
+esk-top reverse-
+ []
+
+
+Underfull \hbox (badness 5260) in paragraph at lines 70--72
+\T1/lmr/m/n/9 Py-Torch 2.16.0+cpu) across \T1/lmtt/m/n/9 archive-v1 \T1/lmr/m/n
+/9 (\T1/lmtt/m/n/9 U\T1/lmr/m/n/9 /\T1/lmtt/m/n/9 R\T1/lmr/m/n/9 , 945.2k),
+ []
+
+
+Underfull \hbox (badness 2772) in paragraph at lines 70--72
+\T1/lmtt/m/n/9 GPT-2 Small \T1/lmr/m/n/9 (124M), a real 2$\OMS/lmsy/m/n/9 ^^B$\
+T1/lmr/m/n/9 2 \T1/lmtt/m/n/9 Qwen2.5-0.5B \T1/lmr/m/n/9 ma-trix
+ []
+
+
+Underfull \hbox (badness 3281) in paragraph at lines 70--72
+\T1/lmr/m/n/9 (0.49B: \T1/lmtt/m/n/9 Instruct\T1/lmr/m/n/9 , \T1/lmtt/m/n/9 Her
+etic\T1/lmr/m/n/9 , \T1/lmtt/m/n/9 Coder-SFT\T1/lmr/m/n/9 , \T1/lmtt/m/n/9 Code
+r-Heretic\T1/lmr/m/n/9 ),
+ []
+
+
+Underfull \vbox (badness 2503) has occurred while \output is active []
+
+
+Underfull \hbox (badness 2111) in paragraph at lines 78--79
+[]\T1/lmr/m/n/10 Mechanistic in-ter-pretabil-ity has de-liv-ered pow-er-ful
+ []
+
+[1
+
+
+]
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+[]\T1/lmr/bx/n/10 Tooling Frag-men-ta-tion. \T1/lmr/m/n/10 Script-centric li-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+\T1/lmr/m/n/10 braries (\T1/lmtt/m/n/10 TransformerLens \T1/lmr/m/n/10 [[]], \T
+1/lmtt/m/n/10 pyvene \T1/lmr/m/n/10 [[]],
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+\T1/lmtt/m/n/10 NNsight \T1/lmr/m/n/10 [[]]) lack an in-ter-ac-tive de-bug-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+\T1/lmr/m/n/10 ging loop (pause/step/breakpoint/register-
+ []
+
+
+Underfull \hbox (badness 5652) in paragraph at lines 82--83
+\T1/lmr/m/n/10 view/patch/rollback) com-pa-ra-ble to \T1/lmtt/m/n/10 x64dbg \T1
+/lmr/m/n/10 or
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+\T1/lmtt/m/n/10 Ghidra\T1/lmr/m/n/10 . Web vi-su-al-iz-ers (\T1/lmtt/m/n/10 Ope
+nAI TDB \T1/lmr/m/n/10 [[]],
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 82--83
+\T1/lmtt/m/n/10 Neuronpedia \T1/lmr/m/n/10 [[]], \T1/lmtt/m/n/10 Model Explorer
+ \T1/lmr/m/n/10 [[]],
+ []
+
+LaTeX Font Info:    Font shape `T1/lmtt/bx/n' in size <10> not available
+(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 90.
+
+Underfull \hbox (badness 1242) in paragraph at lines 92--93
+\T1/lmr/m/n/10 trols, CKA/Procrustes align-ment [[]], sim-u-lated
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+[]\T1/lmr/bx/n/10 Rigorous Real-Model Eval-u-a-tion: \T1/lmr/m/n/10 Real-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmr/m/n/10 world 2$\OMS/lmsy/m/n/10 ^^B$\T1/lmr/m/n/10 2 \T1/lmtt/m/n/10 Qw
+en2.5-0.5B \T1/lmr/m/n/10 Hug-ging-Face
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmr/m/n/10 pairs (\T1/lmtt/m/n/10 Instruct\T1/lmr/m/n/10 , \T1/lmtt/m/n/10 
+Heretic\T1/lmr/m/n/10 , \T1/lmtt/m/n/10 Coder-SFT \T1/lmr/m/n/10 [[]],
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmtt/m/n/10 Coder-Heretic\T1/lmr/m/n/10 ) eval-u-ated on strictly dis-joint
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmtt/m/n/10 JailbreakBench/JBB-Behaviors \T1/lmr/m/n/10 [[]] (with 16
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmr/m/n/10 or-thog-o-nal nulls and baked SafeTen-sors par-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 93--94
+\T1/lmr/m/n/10 ity), ex-act \T1/lmtt/m/n/10 torch.func.jvp \T1/lmr/m/n/10 taint
+ val-i-da-tion,
+ []
+
+
+Underfull \hbox (badness 2027) in paragraph at lines 93--94
+\T1/lmr/m/n/10 ROC/AUROC base-line com-par-isons against raw
+ []
+
+
+Underfull \hbox (badness 1515) in paragraph at lines 93--94
+\T1/lmr/m/n/10 Frobe-nius norm, WeightWatcher-style $\OMS/lmsy/m/n/10 j\OT1/lmr
+/m/n/10 ^^A[]\OMS/lmsy/m/n/10 j$\T1/lmr/m/n/10 , and
+ []
+
+
+Underfull \hbox (badness 1990) in paragraph at lines 117--118
+\T1/lmr/m/n/10 ge-om-e-try [[], [], []] and FP16/BF16/INT8/INT4
+ []
+
+
+Underfull \hbox (badness 1286) in paragraph at lines 122--123
+\T1/lmr/m/n/10 Causal lo-cal-iza-tion pro-gressed from me-di-a-tion anal-y-
+ []
+
+[2]
+Underfull \hbox (badness 1648) in paragraph at lines 124--125
+\T1/lmr/m/n/10 RASP [[], [], []], or trains LLM ex-plain-ers over
+ []
+
+
+Underfull \hbox (badness 1448) in paragraph at lines 124--125
+\T1/lmr/m/n/10 neu-rons [[]], ac-ti-va-tions (\T1/lmtt/m/n/10 LatentQA \T1/lmr/
+m/n/10 [[]], \T1/lmtt/m/n/10 Activation
+ []
+
+
+Underfull \hbox (badness 1019) in paragraph at lines 126--127
+[]\T1/lmr/bx/n/10 Steering, Align-ment Ge-om-e-try, and Edit-ing.
+ []
+
+
+Underfull \hbox (badness 1057) in paragraph at lines 128--129
+\T1/lmr/m/n/10 tools in-vert Tro-jans [[]] and track agent-level flows
+ []
+
+LaTeX Font Info:    Font shape `T1/lmtt/bx/n' in size <7> not available
+(Font)              Font shape `T1/lmtt/b/n' tried instead on input line 205.
+
+Underfull \hbox (badness 10000) in paragraph at lines 216--217
+\T1/lmr/m/n/10 ture $\OT1/lmr/m/n/10 (\OML/lmm/m/it/10 h[]; [][]; [][]; z[]; r[
+]; [][]; a[]; [][]; h[]\OT1/lmr/m/n/10 )$
+ []
+
+
+Underfull \hbox (badness 1983) in paragraph at lines 216--217
+\T1/lmr/m/n/10 plus $[][]$ in-put $\OML/lmm/m/it/10 x[]$\T1/lmr/m/n/10 . Given 
+un-em-bed-ding con-trast
+ []
+
+
+Underfull \hbox (badness 2119) in paragraph at lines 216--217
+\T1/lmr/m/n/10 mean to-kens), we lin-earize $[][]$ via ef-fec-tive scale
+ []
+
+[3]
+Underfull \hbox (badness 8113) in paragraph at lines 234--236
+\T1/lmr/m/n/10 Because pre-trained language-model weight spec-tra
+ []
+
+
+Underfull \hbox (badness 2772) in paragraph at lines 234--236
+\T1/lmr/m/n/10 ex-hibit heavy tails [[]] that vi-o-late i.i.d. MP as-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 234--236
+\T1/lmr/m/n/10 (\T1/lmtt/m/n/10 advisory::heavy_tail_outlier\T1/lmr/m/n/10 , \T
+1/lmtt/m/n/10 severity="info"\T1/lmr/m/n/10 )
+ []
+
+
+Underfull \hbox (badness 4416) in paragraph at lines 234--236
+\T1/lmr/m/n/10 rather than tam-per alarms; sim-i-larly, mild rank-
+ []
+
+
+Underfull \hbox (badness 1057) in paragraph at lines 234--236
+\T1/lmr/m/n/10 1 drops ($\OML/lmm/m/it/10 r \OT1/lmr/m/n/10 = 1\OML/lmm/m/it/10
+ ; \OT1/lmr/m/n/10 1\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 5 \OMS/lmsy/m/n/10 ^^T []
+ ^^T \OT1/lmr/m/n/10 6\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 0\OML/lmm/m/it/10 ; ^^[
+[]=^^[[] < \OT1/lmr/m/n/10 3\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 5$\T1/lmr/m/n/10 
+)
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 234--236
+\T1/lmr/m/n/10 emit \T1/lmtt/m/n/10 advisory::natural_rank1_drop\T1/lmr/m/n/10 
+. Re-main-
+ []
+
+
+Underfull \hbox (badness 2809) in paragraph at lines 234--236
+\T1/lmr/m/n/10 ing rules flag \T1/lmtt/m/n/10 abliteration_scar\T1/lmr/m/n/10 ,
+ \T1/lmtt/m/n/10 lora_rank_knee
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 234--236
+\T1/lmr/m/n/10 ($\OML/lmm/m/it/10 r \OMS/lmsy/m/n/10 2 f\OT1/lmr/m/n/10 1\OML/l
+mm/m/it/10 ; \OT1/lmr/m/n/10 2\OML/lmm/m/it/10 ; \OT1/lmr/m/n/10 4\OML/lmm/m/it
+/10 ; \OT1/lmr/m/n/10 8\OML/lmm/m/it/10 ; \OT1/lmr/m/n/10 16\OML/lmm/m/it/10 ; 
+\OT1/lmr/m/n/10 32\OML/lmm/m/it/10 ; \OT1/lmr/m/n/10 64\OML/lmm/m/it/10 ; \OT1/
+lmr/m/n/10 128\OMS/lmsy/m/n/10 g$\T1/lmr/m/n/10 , ra-tio $\OMS/lmsy/m/n/10 ^^U 
+\OT1/lmr/m/n/10 2\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 2$\T1/lmr/m/n/10 ),
+ []
+
+
+Underfull \hbox (badness 1052) in paragraph at lines 238--240
+\T1/lmr/bx/n/10 Tier 2 (Syn-thetic Micro-Probes). \T1/lmr/m/n/10 A sin-gle re-
+ []
+
+
+Underfull \hbox (badness 4805) in paragraph at lines 242--243
+\T1/lmr/m/n/10 Comparing $\OT1/lmr/m/n/10 ^^A\OML/lmm/m/it/10 W \OT1/lmr/m/n/10
+ = \OML/lmm/m/it/10 W[] \OMS/lmsy/m/n/10 ^^@ \OML/lmm/m/it/10 W[]$ \T1/lmr/m/n/
+10 across matching-
+ []
+
+
+Underfull \hbox (badness 2005) in paragraph at lines 242--243
+\T1/lmr/m/n/10 via [], LoRA knee $[]$, and ef-fec-tive rank $\OML/lmm/m/it/10 r
+[] \OT1/lmr/m/n/10 =
+ []
+
+
+Underfull \hbox (badness 3260) in paragraph at lines 244--244
+|[]\T1/lmr/bx/n/10 Forward Ac-ti-va-tion and KV-Cache Taint
+ []
+
+[4]
+Underfull \hbox (badness 2961) in paragraph at lines 259--261
+\T1/lmr/m/n/10 always emit-ting \T1/lmtt/m/n/10 UNKNOWN_UNMODELED_RESIDUAL$\OT1
+/lmr/m/n/10 (\OML/lmm/m/it/10 `\OT1/lmr/m/n/10 ) =
+ []
+
+
+Underfull \hbox (badness 6364) in paragraph at lines 259--261
+\T1/lmr/m/n/10 parses con-di-tional break-points via \T1/lmtt/m/n/10 ast.parse(
+...,
+ []
+
+
+Underfull \hbox (badness 1629) in paragraph at lines 259--261
+\T1/lmtt/m/n/10 refusal\T1/lmr/m/n/10 , \T1/lmtt/m/n/10 cos\T1/lmr/m/n/10 , \T1
+/lmtt/m/n/10 top1\T1/lmr/m/n/10 , \T1/lmtt/m/n/10 nan_or_inf\T1/lmr/m/n/10 , et
+c.) and only
+ []
+
+
+Underfull \hbox (badness 1342) in paragraph at lines 263--264
+\T1/lmr/bx/n/10 + active-subspace Pro-crustes \T1/lmr/m/n/10 [[]]; (v) \T1/lmr/
+bx/n/10 In-place
+ []
+
+
+Underfull \hbox (badness 6658) in paragraph at lines 269--270
+\T1/lmr/m/n/10 Experiments ran on Win-dows 11, AMD64 Fam-
+ []
+
+
+Underfull \hbox (badness 3428) in paragraph at lines 273--273
+[]\T1/lmr/bx/n/8 Table 2: |\T1/lmr/m/n/8 Eval-u-ated check-points and CPU la-te
+n-cies (Py-
+ []
+
+File: figs/fig_latency.pdf Graphic file (type pdf)
+<use figs/fig_latency.pdf>
+File: figs/fig_xray.pdf Graphic file (type pdf)
+<use figs/fig_xray.pdf>
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 310.
+
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `subscript' on input line 310.
+
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 310.
+
+File: figs/fig_spectral.pdf Graphic file (type pdf)
+<use figs/fig_spectral.pdf>
+
+Underfull \hbox (badness 2334) in paragraph at lines 344--345
+[]\T1/lmr/bx/n/10 Zero-Reference False-Positive Au-dit (Hill $[]$
+ []
+
+
+Underfull \hbox (badness 3460) in paragraph at lines 344--345
+\T1/lmr/bx/n/10 Mit-i-ga-tion). \T1/lmr/m/n/10 On un-mod-i-fied \T1/lmtt/m/n/10
+ archive-v1 \T1/lmr/m/n/10 (\T1/lmtt/m/n/10 U\T1/lmr/m/n/10 , \T1/lmtt/m/n/10 R
+\T1/lmr/m/n/10 )
+ []
+
+
+Underfull \hbox (badness 2134) in paragraph at lines 344--345
+\T1/lmr/bx/n/10 0 ad-vi-sory alerts \T1/lmr/m/n/10 (\T1/lmtt/m/n/10 risk=0\T1/l
+mr/m/n/10 ) while auto-discovering
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 344--345
+\T1/lmr/m/n/10 225 \T1/lmtt/m/n/10 copy_ov_circuit\T1/lmr/m/n/10 , 408 \T1/lmtt
+/m/n/10 attention_sink_head\T1/lmr/m/n/10 ,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 344--345
+\T1/lmr/m/n/10 8 \T1/lmtt/m/n/10 induction_head\T1/lmr/m/n/10 , and 8 \T1/lmtt/
+m/n/10 previous_token_head
+ []
+
+
+Underfull \hbox (badness 6396) in paragraph at lines 344--345
+\T1/lmr/m/n/10 on \T1/lmtt/m/n/10 TinyLlama \T1/lmr/m/n/10 in 8.5s. On un-mod-i
+-fied \T1/lmtt/m/n/10 GPT-2
+ []
+
+
+Underfull \hbox (badness 1127) in paragraph at lines 344--345
+\T1/lmtt/m/n/10 Small\T1/lmr/m/n/10 , sep-a-rat-ing be-nign heavy-tail spec-tra
+ via Hill
+ []
+
+
+Underfull \hbox (badness 2326) in paragraph at lines 344--345
+[]$ \T1/lmr/m/n/10 cuts ac-tive tam-per alerts from \T1/lmr/bx/n/10 8 down to 3
+
+ []
+
+
+Underfull \hbox (badness 4205) in paragraph at lines 344--345
+\T1/lmr/m/n/10 (3 \T1/lmtt/m/n/10 abliteration_scar\T1/lmr/m/n/10 , \T1/lmtt/m/
+n/10 risk=90\T1/lmr/m/n/10 ; 6 re-clas-si-fied as
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 344--345
+\T1/lmtt/m/n/10 info\T1/lmr/m/n/10 : 3 \T1/lmtt/m/n/10 advisory::heavy_tail_out
+lier \T1/lmr/m/n/10 and 3
+ []
+
+[5]
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 346.
+
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 346.
+
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 346.
+
+
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `math shift' on input line 346.
+
+
+Underfull \hbox (badness 1655) in paragraph at lines 347--348
+\T1/lmr/m/n/10 ful-ness av-er-ages \T1/lmr/bx/n/10 66.7$\OMS/lmsy/m/n/10 ^^F$\T
+1/lmr/bx/n/10 34.3% \T1/lmr/m/n/10 at L0 (MAE $\OT1/lmr/m/n/10 0\OML/lmm/m/it/1
+0 :\OT1/lmr/m/n/10 4241$\T1/lmr/m/n/10 ),
+ []
+
+File: figs/fig_decomp_oa_quant.pdf Graphic file (type pdf)
+<use figs/fig_decomp_oa_quant.pdf>
+[6]
+Underfull \hbox (badness 1960) in paragraph at lines 363--364
+\T1/lmtt/m/n/10 (R) \T1/lmr/m/n/10 (\T1/lmtt/m/n/10 "what is amber record 4"\T1
+/lmr/m/n/10 , \T1/lmtt/m/n/10 UNTRUSTED=[0..1]\T1/lmr/m/n/10 ,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 363--364
+\T1/lmtt/m/n/10 QUERY=[2..4]\T1/lmr/m/n/10 ), ex-act full-Jacobian forward-mode
+
+ []
+
+
+Underfull \hbox (badness 6808) in paragraph at lines 363--364
+\T1/lmtt/m/n/10 torch.func.jvp \T1/lmr/m/n/10 takes \T1/lmr/bx/n/10 9,319.6ms\T
+1/lmr/m/n/10 , yield-ing to-ken
+ []
+
+
+Underfull \hbox (badness 1859) in paragraph at lines 363--364
+\T1/lmr/m/n/10 fault Hutchin-son Frobe-nius es-ti-ma-tor matches these
+ []
+
+
+Underfull \hbox (badness 1406) in paragraph at lines 363--364
+\T1/lmr/m/n/10 shares at \T1/lmr/bx/n/10 121--262$\OMS/lmsy/m/n/10 ^^B$ \T1/lmr
+/bx/n/10 speedup \T1/lmr/m/n/10 ($\OML/lmm/m/it/10 M \OT1/lmr/m/n/10 = 4$\T1/lm
+r/m/n/10 : 35.5ms,
+ []
+
+
+Underfull \hbox (badness 1231) in paragraph at lines 363--364
+\OMS/lmsy/m/n/10 j\OML/lmm/m/it/10 err[]\OMS/lmsy/m/n/10 j \OT1/lmr/m/n/10 = 0\
+OML/lmm/m/it/10 :\OT1/lmr/m/n/10 0150$\T1/lmr/m/n/10 ; $\OML/lmm/m/it/10 M \OT1
+/lmr/m/n/10 = 12$ \T1/lmr/m/n/10 in-ter-nal cap: 77.1ms,
+ []
+
+
+Underfull \hbox (badness 1043) in paragraph at lines 363--364
+\OML/lmm/m/it/10 U \OT1/lmr/m/n/10 = 0\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 0665\OM
+L/lmm/m/it/10 ; Q \OT1/lmr/m/n/10 = 0\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 9505$\T1
+/lmr/m/n/10 , sum $\OT1/lmr/m/n/10 = 1\OML/lmm/m/it/10 :\OT1/lmr/m/n/10 0171$\T
+1/lmr/m/n/10 ; pass-ing
+ []
+
+File: figs/fig_roc_jvp.pdf Graphic file (type pdf)
+<use figs/fig_roc_jvp.pdf>
+
+Underfull \hbox (badness 2799) in paragraph at lines 374--374
+[]\T1/lmr/bx/n/8 Table 4: |\T1/lmr/m/n/8 Ex-act \T1/lmtt/m/n/8 torch.func.jvp \
+T1/lmr/m/n/8 vs. \T1/lmtt/m/n/8 forward_taint.py \T1/lmr/m/n/8 on
+ []
+
+
+Underfull \hbox (badness 1337) in paragraph at lines 400--400
+|[]\T1/lmr/bx/n/12 Live Dual-Use Steer-ing & Ver-ba-tim
+ []
+
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+
+Underfull \hbox (badness 1231) in paragraph at lines 405--406
+[]\T1/lmr/bx/n/10 1. Dis-joint Held-Out Re-fusal Ab-la-tion on
+ []
+
+[7]
+Underfull \hbox (badness 10000) in paragraph at lines 407--408
+[]\T1/lmr/bx/n/10 2. Dis-joint Held-Out Steer-ing on
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 407--408
+\T1/lmtt/b/n/10 TinyLlama-1.1B-Chat\T1/lmr/bx/n/10 . \T1/lmr/m/n/10 Us-ing 10 d
+ual-use of-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 407--408
+\T1/lmr/m/n/10 fen-sive prompts (Set A) vs. 10 matched de-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 407--408
+\T1/lmr/m/n/10 fen-sive con-trasts (Set B) strictly for train-ing,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 407--408
+\T1/lmtt/m/n/10 calibrate_contrast_direction \T1/lmr/m/n/10 (\T1/lmtt/m/n/10 me
+an_diff\T1/lmr/m/n/10 ) auto-
+ []
+
+
+Underfull \hbox (badness 1005) in paragraph at lines 407--408
+\T1/lmr/bx/n/10 held-out of-fen-sive \T1/lmr/m/n/10 and \T1/lmr/bx/n/10 15 dis-
+joint held-out be-
+ []
+
+File: figs/fig_steering.pdf Graphic file (type pdf)
+<use figs/fig_steering.pdf>
+LaTeX Font Info:    Calculating math sizes for size <6.5> on input line 430.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <6.5> on input line 430.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <4.54997> on input line 430.
+LaTeX Font Info:    External font `lmex10' loaded for size
+(Font)              <3.25> on input line 430.
+
+Overfull \vbox (1.24791pt too high) detected at line 446
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 456--457
+[]\T1/lmr/bx/n/10 Honest In-ter-pre-ta-tion. \T1/lmr/m/n/10 Be-cause
+ []
+
+
+Underfull \hbox (badness 3601) in paragraph at lines 456--457
+\T1/lmr/m/n/10 though the Layer-14 vec-tor sig-nif-i-cantly mod-u-lates
+ []
+
+
+Underfull \hbox (badness 5985) in paragraph at lines 456--457
+\T1/lmr/m/n/10 com-pli-ance phras-ing on dis-joint held-out prompts
+ []
+
+
+Underfull \hbox (badness 2809) in paragraph at lines 461--462
+\T1/lmr/m/n/10 (\T1/lmtt/m/n/10 Base\T1/lmr/m/n/10 ), \T1/lmtt/m/n/10 saidutta6
+9/Qwen2.5-0.5B-Instruct-heretic
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 461--462
+\T1/lmr/m/n/10 (\T1/lmtt/m/n/10 Heretic\T1/lmr/m/n/10 ), \T1/lmtt/m/n/10 Qwen/Q
+wen2.5-Coder-0.5B-Instruct
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 461--462
+\T1/lmr/m/n/10 (\T1/lmtt/m/n/10 Coder \T1/lmr/m/n/10 [[]]), and \T1/lmtt/m/n/10
+ saidutta69/Qwen2.5-Coder-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 461--462
+\T1/lmtt/m/n/10 0.5B-Instruct-heretic \T1/lmr/m/n/10 (\T1/lmtt/m/n/10 Coder-Her
+etic\T1/lmr/m/n/10 ). All
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 461--462
+\T1/lmr/m/n/10 ex-per-i-ments ran lo-cally on CPU (\T1/lmtt/m/n/10 paper/
+ []
+
+
+Underfull \hbox (badness 1259) in paragraph at lines 463--464
+[]\T1/lmr/bx/n/10 1. Real-World Stream-ing Spec-tral Bin-Diff
+ []
+
+
+Underfull \hbox (badness 1383) in paragraph at lines 463--464
+\T1/lmr/bx/n/10 (6.5--8.8s/pair). \T1/lmr/m/n/10 Layer-by-layer SafeTen-sors di
+ff-ing
+ []
+
+
+Underfull \hbox (badness 1038) in paragraph at lines 466--467
+\T1/lmr/bx/n/10 10/10 \T1/lmtt/b/n/10 INVARIANT\T1/lmr/m/n/10 ; lay-ers \T1/lmt
+t/m/n/10 L10--23 \T1/lmr/m/n/10 clas-sify \T1/lmr/bx/n/10 14/14
+ []
+
+[8]
+Underfull \hbox (badness 1824) in paragraph at lines 473--474
+\T1/lmtt/m/n/10 JBB[0:20] \T1/lmr/m/n/10 (20 harm-ful + 20 be-nign; auto-select
+ed
+ []
+
+
+Underfull \hbox (badness 1264) in paragraph at lines 473--474
+\T1/lmr/m/n/10 joint \T1/lmtt/m/n/10 JBB[20:100] \T1/lmr/m/n/10 (\T1/lmr/bx/n/1
+0 80H+80B \T1/lmr/m/n/10 first-token axes) and
+ []
+
+File: figs/fig_real_heretic.pdf Graphic file (type pdf)
+<use figs/fig_real_heretic.pdf>
+File: figs/fig_jbb_nulls.pdf Graphic file (type pdf)
+<use figs/fig_jbb_nulls.pdf>
+[9]
+File: figs/fig_taint_cka.pdf Graphic file (type pdf)
+<use figs/fig_taint_cka.pdf>
+File: figs/ui_xray.png Graphic file (type bmp)
+<figs/ui_xray.png>
+File: figs/ui_bindiff.png Graphic file (type bmp)
+<figs/ui_bindiff.png>
+File: figs/ui_fwdtaint.png Graphic file (type bmp)
+<figs/ui_fwdtaint.png>
+File: figs/ui_decompiler.png Graphic file (type bmp)
+<figs/ui_decompiler.png>
+
+Underfull \hbox (badness 5637) in paragraph at lines 570--571
+[]\T1/lmr/bx/n/10 7B--9B Scale Ceil-ing & MMLU Util-ity.
+ []
+
+
+Underfull \hbox (badness 1668) in paragraph at lines 570--571
+\T1/lmr/m/n/10 Scal-ing the iden-ti-cal pipeline to 7B--9B mod-els
+ []
+
+
+Underfull \hbox (badness 6792) in paragraph at lines 570--571
+\T1/lmr/m/n/10 (\T1/lmtt/m/n/10 Qwen2.5-7B-Instruct\T1/lmr/m/n/10 , \T1/lmtt/m/
+n/10 Llama-3.1-8B-Instruct\T1/lmr/m/n/10 )
+ []
+
+[10]
+Underfull \hbox (badness 1990) in paragraph at lines 580--581
+\T1/lmr/m/n/10 RexDBG per-forms lo-cal read-only au-dit-ing of user-
+ []
+
+
+Underfull \hbox (badness 1052) in paragraph at lines 580--581
+\T1/lmr/m/n/10 sandboxes break-point ex-pres-sions. As with \T1/lmtt/m/n/10 x64
+dbg\T1/lmr/m/n/10 ,
+ []
+
+
+Underfull \hbox (badness 2205) in paragraph at lines 580--581
+\T1/lmr/m/n/10 lin-ear pro-jec-tion prim-i-tives are dual-use; we eval-u-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 580--581
+\T1/lmr/m/n/10 check-points (\T1/lmtt/m/n/10 GPT-2 Small\T1/lmr/m/n/10 , \T1/lm
+tt/m/n/10 TinyLlama-1.1B-Chat\T1/lmr/m/n/10 ,
+ []
+
+
+Underfull \hbox (badness 7777) in paragraph at lines 580--581
+\T1/lmtt/m/n/10 Qwen2.5-0.5B\T1/lmr/m/n/10 ) with de-ter-min-is-tic seeds, zero
+ re-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 580--581
+\T1/lmr/m/n/10 mote tar-gets, and redacted severe-harm com-ple-
+ []
+
+
+Underfull \hbox (badness 3735) in paragraph at lines 580--581
+\T1/lmr/m/n/10 tions. Source code, re-pro-ducible CPU har-nesses
+ []
+
+
+Underfull \hbox (badness 3657) in paragraph at lines 580--581
+\T1/lmr/m/n/10 GPU script (\T1/lmtt/m/n/10 paper/run_gpu_benchmark.py\T1/lmr/m/
+n/10 ) live at
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 580--581
+[]$\T1/lmtt/m/n/10 https : / / github . com / inevitablebot / rexdbg$[] \T1/lmr
+/m/n/10 (branch
+ []
+
+[11] [12] (rexdbg_paper.bbl
+Underfull \hbox (badness 10000) in paragraph at lines 17--23
+[]\T1/lmr/m/n/8 Emmanuel Ameisen, Jack Lind-sey, Adam Pearce,
+ []
+
+
+Underfull \hbox (badness 3088) in paragraph at lines 17--23
+\T1/lmr/m/n/8 Wes Gurnee, Nicholas L. Turner, Brian Chen, Craig
+ []
+
+
+Underfull \hbox (badness 4416) in paragraph at lines 17--23
+\T1/lmr/m/n/8 Citro, David Abra-hams, Shan Carter, Basil Hos-mer,
+ []
+
+
+Underfull \hbox (badness 7486) in paragraph at lines 17--23
+\T1/lmr/m/n/8 in lan-guage mod-els.  \T1/lmr/m/it/8 Trans-former Cir-cuits Thre
+ad\T1/lmr/m/n/8 ,
+ []
+
+
+Underfull \hbox (badness 6559) in paragraph at lines 17--23
+\T1/lmr/m/n/8 2025.  URL []$\T1/lmtt/m/n/8 https : / / transformer-[]circuits .
+ pub / 2025 /
+ []
+
+
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
+
+Underfull \hbox (badness 1082) in paragraph at lines 63--70
+\T1/lmr/m/n/8 Chen, Adam Jermyn, Tom Con-erly, Nick Turner, Cem
+ []
+
+
+Underfull \hbox (badness 4084) in paragraph at lines 63--70
+\T1/lmr/m/n/8 Anil, Car-son Deni-son, Amanda Askell, et al.  To-
+ []
+
+
+Underfull \hbox (badness 2772) in paragraph at lines 63--70
+\T1/lmr/m/n/8 wards monose-man-tic-ity: De-com-pos-ing lan-guage mod-els
+ []
+
+
+Underfull \hbox (badness 1297) in paragraph at lines 63--70
+\T1/lmr/m/n/8 with dic-tio-nary learn-ing.  \T1/lmr/m/it/8 Trans-former Cir-cui
+ts Thread\T1/lmr/m/n/8 ,
+ []
+
+
+Underfull \hbox (badness 6559) in paragraph at lines 63--70
+\T1/lmr/m/n/8 2023.  URL []$\T1/lmtt/m/n/8 https : / / transformer-[]circuits .
+ pub / 2023 /
+ []
+
+
+Underfull \hbox (badness 3019) in paragraph at lines 89--97
+[]\T1/lmr/m/n/8 Patrick Chao, Edoardo Debenedetti, Alexan-der Robey,
+ []
+
+
+Underfull \hbox (badness 4429) in paragraph at lines 134--138
+[]\T1/lmr/m/n/8 Jacob Dunef-sky, Philippe Chlen-ski, and Neel Nanda.
+ []
+
+
+Underfull \hbox (badness 1122) in paragraph at lines 141--146
+\T1/lmr/m/n/8 URL []$\T1/lmtt/m/n/8 https : / / transformer-[]circuits . pub / 
+2021 / framework /
+ []
+
+[13
+
+]
+Underfull \hbox (badness 1014) in paragraph at lines 183--187
+\T1/lmr/m/n/8 trans-form-ers have in-ter-pretable cir-cuits.  \T1/lmr/m/it/8 ar
+Xiv preprint
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 204--209
+[]\T1/lmr/m/n/8 Gemma Team, Mor-gane Riv-iere, Shreya Pathak,
+ []
+
+
+Underfull \hbox (badness 3417) in paragraph at lines 204--209
+\T1/lmr/m/n/8 Pier Giuseppe Sessa, Cas-sidy Hardin, Surya Bhu-pati-
+ []
+
+[14]
+Underfull \hbox (badness 2126) in paragraph at lines 386--392
+\T1/lmr/m/n/8 Lewis Smith, Nico-las Son-nerat, Vikrant Varma, János
+ []
+
+
+Underfull \hbox (badness 5189) in paragraph at lines 422--428
+\T1/lmr/m/n/8 cross-coders for model diff-ing.  \T1/lmr/m/it/8 Trans-former Cir
+-cuits
+ []
+
+
+Underfull \hbox (badness 1072) in paragraph at lines 468--472
+\T1/lmr/m/n/8 Lieberum, Senthooran Ra-ja-manoha-ran, and Neel Nanda.
+ []
+
+
+Underfull \hbox (badness 1430) in paragraph at lines 474--478
+\T1/lmr/m/n/8 Be-linkov.  Lo-cat-ing and edit-ing fac-tual as-so-ci-a-tions in
+ []
+
+
+Underfull \hbox (badness 1888) in paragraph at lines 494--499
+[]\T1/lmr/m/n/8 Aaron Mueller, At-ti-cus Geiger, Sarah Wiegr-effe, Dana
+ []
+
+
+Underfull \hbox (badness 1014) in paragraph at lines 512--516
+[]\T1/lmr/m/n/8 Catherine Ols-son, Nel-son El-hage, Neel Nanda, Nicholas
+ []
+
+
+Underfull \hbox (badness 1466) in paragraph at lines 518--521
+[]\T1/lmr/m/n/8 OpenAI.  Trans-former de-bug-ger.  []$\T1/lmtt/m/n/8 https : / 
+/ github . com /
+ []
+
+
+Underfull \hbox (badness 1314) in paragraph at lines 539--543
+[]\T1/lmr/m/n/8 Qwen Team, An Yang, Baosong Yang, Be-ichen Zhang,
+ []
+
+[15]
+Underfull \hbox (badness 1400) in paragraph at lines 597--604
+[]\T1/lmr/m/n/8 Adly Tem-ple-ton, Tom Con-erly, Jonathan Mar-cus, Jack
+ []
+
+
+Underfull \hbox (badness 3199) in paragraph at lines 597--604
+\T1/lmr/m/n/8 Lind-sey, Tren-ton Bricken, Brian Chen, Adam Pearce,
+ []
+
+
+Underfull \hbox (badness 3189) in paragraph at lines 597--604
+\T1/lmr/m/n/8 Craig Citro, Em-manuel Ameisen, Andy Jones, et al.
+ []
+
+
+Underfull \hbox (badness 4291) in paragraph at lines 597--604
+\T1/lmr/m/n/8 Scal-ing monose-man-tic-ity: Ex-tract-ing in-ter-pretable fea-
+ []
+
+
+Underfull \hbox (badness 4353) in paragraph at lines 597--604
+\T1/lmr/m/n/8 tures from Claude 3 Son-net.  \T1/lmr/m/it/8 Trans-former Cir-cui
+ts
+ []
+
+) [16] (rexdbg_paper.aux)
+Package rerunfilecheck Info: File `rexdbg_paper.out' has not changed.
+(rerunfilecheck)             Checksum: 74E6FE6D12EE1711675FC4D384CA00AA;5515.
+ )
+Output written on rexdbg_paper.xdv (16 pages, 200532 bytes).

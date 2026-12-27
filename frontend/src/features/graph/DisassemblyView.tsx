@@ -25,6 +25,7 @@ export function DisassemblyView() {
   const toggleDisabledTarget = useDebuggerStore((s) => s.toggleDisabledTarget)
   const selectNode = useDebuggerStore((s) => s.selectNode)
   const setDebuggerView = useDebuggerStore((s) => s.setDebuggerView)
+  const openInXRay = useDebuggerStore((s) => s.openInXRay)
   const [filterText, setFilterText] = useState('')
 
   const runtimeMap = useMemo(() => {
@@ -167,6 +168,22 @@ export function DisassemblyView() {
                           {row.op_label}
                         </span>
                       )}
+                      <button
+                        className="xray-micro-btn"
+                        style={{ color: '#00ff9c', borderColor: 'rgba(0,255,156,0.35)', padding: '0 5px', fontSize: 9 }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          const m = /^blocks\.(\d+)\./.exec(row.operation)
+                          openInXRay({
+                            layer: m ? Number(m[1]) : 0,
+                            subTab: row.operation.endsWith('.probs') ? 'heads' : row.operation.endsWith('.mlp') || row.operation.endsWith('.expand') ? 'cpu' : 'hex',
+                            hexNode: row.operation,
+                          })
+                        }}
+                        title={`Decompile ${row.operation} in bare-metal X-Ray`}
+                      >
+                        X-RAY
+                      </button>
                     </div>
                     {row.detail && (
                       <div className="muted mono" style={{ fontSize: 10, marginTop: 2 }}>

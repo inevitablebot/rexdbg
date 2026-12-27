@@ -45,10 +45,12 @@ from rexdbg.contracts import (
     ControlIn,
     CounterfactualForkIn,
     DASFitIn,
+    DecompileBlockIn,
     DeepRefusalBenchmarkIn,
     DeltaBranchCreateIn,
     DeltaBranchMergeIn,
     EvaluationIn,
+    ForwardTaintIn,
     HFExportIn,
     HFEvaluateIn,
     HFSweepIn,
@@ -63,14 +65,25 @@ from rexdbg.contracts import (
     PatchingTraceIn,
     PDFReportIn,
     ReproScriptIn,
+    RexSigRuleIn,
+    RexSigScanIn,
     RunIn,
     SAEFitIn,
     SnapshotSliceRequest,
+    SpectralBinDiffIn,
     SteeringCalibrateIn,
     SweepIn,
+    SymbolUpsertIn,
     TunedLensApplyIn,
     TunedLensFitIn,
+    WatchpointValidateIn,
+    XRayBlockIn,
+    XRayHexDumpIn,
+    XRayTaintIn,
 )
+from rexdbg.rexsig import list_rexsig_rules, save_custom_rexsig_rule
+from rexdbg.symbols import delete_symbol, list_symbols, upsert_symbol
+from rexdbg.watchpoint_dsl import compile_watchpoint
 from rexdbg.script_export import generate_repro_script
 from rexdbg.counterfactual import list_forks
 from rexdbg.delta_branch import (
@@ -594,6 +607,7 @@ def create_app(home: Path | None = None) -> FastAPI:
                     bp.on_nonfinite,
                     bp.min_delta_l2,
                     bp.max_cosine,
+                    bp.watchpoint_expr,
                 )
                 for bp in body.breakpoints
             ]
@@ -1874,6 +1888,257 @@ def create_app(home: Path | None = None) -> FastAPI:
             )
         except Exception as exc:
             raise ApiError(422, "MULTITURN_FAILED", str(exc)) from exc
+
+    # --- 9. Bare-Metal Block X-Ray (x64dbg Neuron / Head / Register / Hex / Taint / Symbols) ---
+    @app.post("/api/v1/xray/block")
+    def xray_block_endpoint(body: XRayBlockIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_xray_block_sync(
+                {
+                    "head_patches": [p.model_dump() for p in body.head_patches],
+                    "layer": body.layer,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "neuron_filter": body.neuron_filter,
+                    "neuron_limit": body.neuron_limit,
+                    "neuron_offset": body.neuron_offset,
+                    "neuron_patches": [p.model_dump() for p in body.neuron_patches],
+                    "neuron_sort": body.neuron_sort,
+                    "novel_req_id": f"xrb-{secrets.token_hex(6)}",
+                    "position": body.position,
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "resid_limit": body.resid_limit,
+                    "resid_offset": body.resid_offset,
+                    "resid_patches": [p.model_dump() for p in body.resid_patches],
+                    "resid_sort": body.resid_sort,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "XRAY_BLOCK_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/xray/hexdump")
+    def xray_hexdump_endpoint(body: XRayHexDumpIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_xray_hexdump_sync(
+                {
+                    "count": body.count,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "node_id": body.node_id,
+                    "novel_req_id": f"xrh-{secrets.token_hex(6)}",
+                    "offset": body.offset,
+                    "position": body.position,
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "sort_mode": body.sort_mode,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "XRAY_HEXDUMP_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/xray/taint")
+    def xray_taint_endpoint(body: XRayTaintIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_xray_taint_sync(
+                {
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"xrt-{secrets.token_hex(6)}",
+                    "position": body.position,
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "target_id": body.target_id,
+                    "target_layer": body.target_layer,
+                    "target_type": body.target_type,
+                    "top_k": body.top_k,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "XRAY_TAINT_FAILED", str(exc)) from exc
+
+    @app.get("/api/v1/xray/memory-map")
+    def xray_memmap_endpoint(model_id: str):
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_xray_memmap_sync(
+                {
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": model_id,
+                    "novel_req_id": f"xrm-{secrets.token_hex(6)}",
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "XRAY_MEMMAP_FAILED", str(exc)) from exc
+
+    @app.get("/api/v1/xray/symbols")
+    def xray_list_symbols_endpoint(model_id: str):
+        return {"symbols": list_symbols(root, model_id)}
+
+    @app.post("/api/v1/xray/symbols", status_code=201)
+    def xray_upsert_symbol_endpoint(body: SymbolUpsertIn, request: Request):
+        _authorized_request(request)
+        try:
+            return upsert_symbol(
+                root,
+                body.model_id,
+                body.target_id,
+                label=body.label,
+                comment=body.comment,
+                color=body.color,
+                tag=body.tag,
+            )
+        except ValueError as exc:
+            raise ApiError(422, "INVALID_SYMBOL", str(exc)) from exc
+
+    @app.delete("/api/v1/xray/symbols/{target_id}")
+    def xray_delete_symbol_endpoint(target_id: str, model_id: str, request: Request):
+        _authorized_request(request)
+        try:
+            deleted = delete_symbol(root, model_id, target_id)
+        except ValueError as exc:
+            raise ApiError(422, "INVALID_SYMBOL", str(exc)) from exc
+        if not deleted:
+            raise ApiError(404, "NOT_FOUND", "Symbol not found.")
+        return {"deleted": True, "target_id": target_id}
+
+    # --- 10. Five Unbuilt AI Reverse-Engineering Engines ---
+    @app.get("/api/v1/rexsig/rules")
+    def rexsig_list_rules_endpoint():
+        return {"rules": list_rexsig_rules(root)}
+
+    @app.post("/api/v1/rexsig/rules", status_code=201)
+    def rexsig_add_rule_endpoint(body: RexSigRuleIn, request: Request):
+        _authorized_request(request)
+        return save_custom_rexsig_rule(root, body.model_dump())
+
+    @app.post("/api/v1/rexsig/scan")
+    def rexsig_scan_endpoint(body: RexSigScanIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_rexsig_sync(
+                {
+                    "auto_label_symbols": body.auto_label_symbols,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"sig-{secrets.token_hex(6)}",
+                    "run_microprobes": body.run_microprobes,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "REXSIG_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/bindiff/spectral")
+    def spectral_bindiff_endpoint(body: SpectralBinDiffIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        ra = store.get_model(body.model_a_id)
+        rb = store.get_model(body.model_b_id)
+        if ra is None or rb is None:
+            raise ApiError(404, "NOT_FOUND", "Model A or B not found.")
+        try:
+            return worker.run_bindiff_sync(
+                {
+                    "deflate_layer": body.deflate_layer,
+                    "deflate_rank": body.deflate_rank,
+                    "label_a": _resolve_display_name(root, ra, ra["manifest"]),
+                    "label_b": _resolve_display_name(root, rb, rb["manifest"]),
+                    "model_a_dir": str(root / ra["relpath"]),
+                    "model_b_dir": str(root / rb["relpath"]),
+                    "novel_req_id": f"bdf-{secrets.token_hex(6)}",
+                    "prompt_mode": body.prompt_mode,
+                    "witness_prompt": body.witness_prompt,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "BINDIFF_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/taint/forward")
+    def forward_taint_endpoint(body: ForwardTaintIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_fwd_taint_sync(
+                {
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "n_probes": body.n_probes,
+                    "novel_req_id": f"ftn-{secrets.token_hex(6)}",
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "seed": body.seed,
+                    "source_spans": [sp.model_dump() for sp in body.source_spans],
+                    "threshold": body.threshold,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "FWD_TAINT_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/decompile/block")
+    def decompile_block_endpoint(body: DecompileBlockIn, request: Request):
+        _authorized_request(request)
+        if store.active_job() is not None:
+            raise ApiError(409, "WORKER_BUSY", "An active job is already running.", retryable=True)
+        row = store.get_model(body.model_id)
+        if row is None:
+            raise ApiError(404, "NOT_FOUND", "Model not found.")
+        try:
+            return worker.run_decompile_sync(
+                {
+                    "extra_prompts": list(body.extra_prompts),
+                    "layer": body.layer,
+                    "model_dir": str(root / row["relpath"]),
+                    "model_id": body.model_id,
+                    "novel_req_id": f"dec-{secrets.token_hex(6)}",
+                    "prompt": body.prompt,
+                    "prompt_mode": body.prompt_mode,
+                    "top_heads": body.top_heads,
+                    "top_neurons": body.top_neurons,
+                }
+            )
+        except Exception as exc:
+            raise ApiError(422, "DECOMPILE_FAILED", str(exc)) from exc
+
+    @app.post("/api/v1/watchpoint/validate")
+    def watchpoint_validate_endpoint(body: WatchpointValidateIn, request: Request):
+        _authorized_request(request)
+        try:
+            compile_watchpoint(body.expr)
+            return {"expr": body.expr, "valid": True}
+        except (ValueError, SyntaxError) as exc:
+            return {"error": str(exc), "expr": body.expr, "valid": False}
 
     # --- 8. Standalone Reproducible Python Script Export ---
     @app.post("/api/v1/reports/script")

@@ -25,20 +25,65 @@ import type {
   BreakpointSpec,
   ConnectionState,
   DatasetInfo,
+  DecompileBlockResponse,
+  ForwardTaintResponse,
   HFExportResponse,
+  HeadPatchSpec,
   InboxCandidate,
   ModelGraph,
   ModelSummary,
+  NeuronPatchSpec,
+  ResidPatchSpec,
+  RexSigScanResponse,
   RunSummary,
   SessionState,
   SnapshotSliceResponse,
+  SpectralBinDiffResponse,
   SteeringSpec,
   SteeringVectorMeta,
   TraceEvent,
+  XRayBlockResponse,
+  XRayHexDumpResponse,
+  XRayMemoryMapResponse,
+  XRayTaintResponse,
 } from '../api/types'
 import { createInitialSession, reconstructAtSeq, reduceTraceEvent } from './reducer'
 
-export type MainTab = 'debugger' | 'compare' | 'evaluate' | 'studio'
+export type MainTab = 'debugger' | 'xray' | 'compare' | 'evaluate' | 'studio'
+export type XRaySubTab = 'cpu' | 'heads' | 'hex' | 'taint' | 'memmap' | 'symbols' | 'rexsig' | 'bindiff' | 'fwdtaint' | 'decompiler'
+export interface XRayFocusState {
+  layer: number
+  subTab?: XRaySubTab
+  hexNode?: string
+  neuronFilter?: string
+  taintTarget?: { type: 'token' | 'neuron' | 'head' | 'refusal'; layer?: number; id?: number }
+  nonce: number
+}
+
+export interface XRayResultCache {
+  subTab?: XRaySubTab
+  layer?: number
+  prompt?: string
+  position?: number | null
+  neuronPatches?: NeuronPatchSpec[]
+  headPatches?: HeadPatchSpec[]
+  residPatches?: ResidPatchSpec[]
+  blockData?: XRayBlockResponse | null
+  hexNode?: string
+  hexData?: XRayHexDumpResponse | null
+  taintData?: XRayTaintResponse | null
+  memData?: XRayMemoryMapResponse | null
+  rexsigRes?: RexSigScanResponse | null
+  bindiffRes?: SpectralBinDiffResponse | null
+  bindiffModelB?: string
+  fwdTaintRes?: ForwardTaintResponse | null
+  fwdTaintSpans?: Array<{ label: string; start: number; end: number; color: string }>
+  decompileRes?: DecompileBlockResponse | null
+  decompileTopN?: number
+  decompileTopH?: number
+  decompileExtraPrompts?: string
+  decompileActiveLine?: number | null
+}
 export type StudioSubTab =
   | 'investigator'
   | 'counterfactual'
@@ -99,6 +144,8 @@ interface StoreState {
   bootstrapped: boolean
   importingModel: boolean
   activeTab: MainTab
+  xrayFocus: XRayFocusState | null
+  xrayCache: Record<string, XRayResultCache>
   studioSubTab: StudioSubTab
   debuggerView: DebuggerView
   commandPaletteOpen: boolean
@@ -142,6 +189,8 @@ interface StoreState {
   lastError: string | null
 
   setActiveTab: (tab: MainTab) => void
+  openInXRay: (opts: Omit<XRayFocusState, 'nonce'>) => void
+  patchXRayCache: (modelId: string, patch: Partial<XRayResultCache>) => void
   setStudioSubTab: (sub: StudioSubTab) => void
   setDebuggerView: (view: DebuggerView) => void
   setCommandPaletteOpen: (open: boolean) => void
@@ -220,6 +269,8 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   bootstrapped: false,
   importingModel: false,
   activeTab: 'debugger',
+  xrayFocus: null,
+  xrayCache: {},
   studioSubTab: 'investigator',
   debuggerView: 'graph',
   commandPaletteOpen: false,
@@ -263,6 +314,14 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
   lastError: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
+  openInXRay: (opts) => set({ activeTab: 'xray', xrayFocus: { ...opts, nonce: Date.now() } }),
+  patchXRayCache: (modelId, patch) =>
+    set((s) => ({
+      xrayCache: {
+        ...s.xrayCache,
+        [modelId]: { ...(s.xrayCache[modelId] ?? {}), ...patch },
+      },
+    })),
   setStudioSubTab: (studioSubTab) => set({ studioSubTab }),
   setDebuggerView: (debuggerView) => set({ debuggerView }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),

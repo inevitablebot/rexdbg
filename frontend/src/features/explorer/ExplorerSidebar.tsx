@@ -627,6 +627,21 @@ export function ExplorerSidebar() {
                                   />
                                   NaN
                                 </label>
+                                <input
+                                  aria-label={`watchpoint DSL for ${node.id}`}
+                                  data-testid={`bp-dsl-${node.id}`}
+                                  type="text"
+                                  placeholder="DSL: l2 > 40 and refusal > 0.3"
+                                  value={bpSpec.watchpoint_expr ?? ''}
+                                  onChange={(e) =>
+                                    updateBreakpoint(node.id, {
+                                      watchpoint_expr: e.target.value || null,
+                                    })
+                                  }
+                                  className="mono"
+                                  style={{ width: '100%', padding: '1px 4px', fontSize: 9, marginTop: 2 }}
+                                  title="Safe AST Watchpoint DSL: l2, norm, mean, std, min, max, max_abs, sparsity, kurtosis, entropy, refusal, delta_l2, cos, nan_or_inf"
+                                />
                               </div>
                             )}
                           </div>

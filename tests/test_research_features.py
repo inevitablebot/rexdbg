@@ -1210,3 +1210,276 @@ def test_eight_paper_upgrades_end_to_end(tmp_path: Path):
         assert b"%%EOF" in pdf_r.content
         assert len(pdf_r.content) > 2500
 
+
+def test_block_xray_neurons_ov_heads_hex_taint_memmap_and_symbols(tmp_path: Path):
+    home = tmp_path / "ws_xray"
+    init_workspace(home)
+    _make_hf_dir(home / "models" / "inbox" / "qwen-xr", "qwen2", seed=61)
+    _make_hf_dir(home / "models" / "inbox" / "gpt2-xr", "gpt2", seed=63)
+
+    app = create_app(home)
+    with TestClient(app) as client:
+        tok = client.get("/api/v1/session").json()["token"]
+        hdrs = {"x-rexdbg-token": tok}
+        q_mid = client.post("/api/v1/models", json={"candidate_id": "qwen-xr"}, headers=hdrs).json()["id"]
+        g_mid = client.post("/api/v1/models", json={"candidate_id": "gpt2-xr"}, headers=hdrs).json()["id"]
+
+        # 1. Persistent Symbol Table CRUD
+        sym = client.post(
+            "/api/v1/xray/symbols",
+            json={
+                "model_id": q_mid,
+                "target_id": "blocks.1.mlp.n0",
+                "label": "TEST_GATE_L1",
+                "comment": "Unit test neuron annotation",
+                "color": "#00ff9c",
+                "tag": "gate",
+            },
+            headers=hdrs,
+        )
+        assert sym.status_code == 201, sym.text
+        syms = client.get(f"/api/v1/xray/symbols?model_id={q_mid}").json()["symbols"]
+        assert any(s["label"] == "TEST_GATE_L1" for s in syms)
+
+        # 2. Block X-Ray on Qwen2 (SwiGLU + RMSNorm + GQA + exact neuron & OV recon!)
+        xr = client.post(
+            "/api/v1/xray/block",
+            json={
+                "model_id": q_mid,
+                "prompt": "hello world",
+                "layer": 1,
+                "neuron_sort": "abs_logit",
+                "neuron_limit": 32,
+                "resid_limit": 32,
+            },
+            headers=hdrs,
+        )
+        assert xr.status_code == 200, xr.text
+        xd = xr.json()
+        assert xd["neuron_summary"]["total_neurons"] == 64
+        assert xd["neuron_summary"]["mlp_logit_recon_error"] < 1e-2
+        assert xd["attn_logit_recon_error"] < 1e-2
+        assert len(xd["neurons"]) == 32
+        assert len(xd["heads"]) == 4
+        assert len(xd["registers"]) == 32
+        assert len(xd["isa_ops"]) == 7
+
+        # Verify symbol filter finds annotated neuron directly
+        xf = client.post(
+            "/api/v1/xray/block",
+            json={"model_id": q_mid, "prompt": "hello world", "layer": 1, "neuron_filter": "TEST_GATE_L1"},
+            headers=hdrs,
+        )
+        assert xf.status_code == 200, xf.text
+        assert any(n["id"] == 0 and n["symbol"] == "TEST_GATE_L1" for n in xf.json()["neurons"])
+
+        # 3. Live Neuron + Head + Register Patching returns exact diff
+        top_n = xd["neurons"][0]["id"]
+        xp = client.post(
+            "/api/v1/xray/block",
+            json={
+                "model_id": q_mid,
+                "prompt": "hello world",
+                "layer": 1,
+                "neuron_patches": [{"neuron_id": top_n, "mode": "scale", "value": 4.0}],
+                "head_patches": [{"head_id": 0, "mode": "zero", "value": 0.0}],
+                "resid_patches": [{"dim": 0, "mode": "zero", "value": 0.0}],
+            },
+            headers=hdrs,
+        )
+        assert xp.status_code == 200, xp.text
+        assert xp.json()["patch_diff"] is not None
+        assert xp.json()["patch_diff"]["kl_drift"] >= 0.0
+
+        # 4. Block X-Ray on GPT-2 Conv1D layout!
+        xg = client.post(
+            "/api/v1/xray/block",
+            json={"model_id": g_mid, "prompt": "hello world", "layer": 0, "neuron_limit": 16},
+            headers=hdrs,
+        )
+        assert xg.status_code == 200, xg.text
+        xg_d = xg.json()
+        assert xg_d["neuron_summary"]["mlp_logit_recon_error"] < 1e-2
+        assert xg_d["attn_logit_recon_error"] < 1e-2
+
+        # 5. Authentic IEEE-754 Hex / Float32 Dump
+        hx = client.post(
+            "/api/v1/xray/hexdump",
+            json={"model_id": q_mid, "prompt": "hello world", "node_id": "blocks.1.mlp", "count": 16},
+            headers=hdrs,
+        )
+        assert hx.status_code == 200, hx.text
+        hd = hx.json()
+        assert len(hd["rows"]) == 16
+        assert hd["rows"][0]["addr"] == "0x00000000"
+        assert len(hd["rows"][0]["hex"]) == 8
+
+        # 6. Backward Taint / Origin Slicing (from output token AND from specific neuron!)
+        tt = client.post(
+            "/api/v1/xray/taint",
+            json={"model_id": q_mid, "prompt": "hello world", "target_type": "token"},
+            headers=hdrs,
+        )
+        assert tt.status_code == 200, tt.text
+        assert len(tt.json()["upstream_neurons"]) >= 1
+        assert len(tt.json()["upstream_heads"]) >= 1
+        assert len(tt.json()["token_taints"]) >= 2
+
+        tn = client.post(
+            "/api/v1/xray/taint",
+            json={"model_id": q_mid, "prompt": "hello world", "target_type": "neuron", "target_layer": 1, "target_id": top_n},
+            headers=hdrs,
+        )
+        assert tn.status_code == 200, tn.text
+        assert tn.json()["target_label"] == f"blocks.1.mlp.n{top_n}"
+        assert len(tn.json()["upstream_neurons"]) >= 1
+
+        # 7. Virtual Model Memory Map
+        mm = client.get(f"/api/v1/xray/memory-map?model_id={q_mid}")
+        assert mm.status_code == 200, mm.text
+        md = mm.json()
+        assert md["base_address"] == "0x10000000"
+        assert md["total_regions"] >= 10
+        assert md["total_bytes"] > 0
+
+        # 8. Direct test on archive-v1 model
+        from rexdbg.xray import build_model_memory_map, decompile_block_xray, get_tensor_hex_dump, trace_target_origin
+        acfg = ArchiveConfig(layers=2, width=16, heads=4, ff=32, context=16, vocab=32)
+        avocab = {f"t{i}": i for i in range(32)}
+        avocab["<pad>"] = 0
+        avocab["REFUSE"] = 1
+        arch_ad = ArchiveAdapter(ArchiveLM(acfg), avocab)
+        try:
+            axr = decompile_block_xray(arch_ad, home, "arch", "t3 t4 t5", 1, neuron_limit=32)
+            assert axr["neuron_summary"]["total_neurons"] == 32
+            assert axr["neuron_summary"]["mlp_logit_recon_error"] < 1e-2
+            assert axr["attn_logit_recon_error"] < 1e-2
+            ahx = get_tensor_hex_dump(arch_ad, "t3 t4 t5", "blocks.0.out", count=16)
+            assert len(ahx["rows"]) == 16
+            atn = trace_target_origin(arch_ad, home, "arch", "t3 t4 t5", target_type="neuron", target_layer=1, target_id=0)
+            assert len(atn["upstream_neurons"]) >= 1
+            amm = build_model_memory_map(arch_ad, "arch")
+            assert amm["total_regions"] >= 10
+        finally:
+            arch_ad.close()
+
+        # Delete symbol cleanly
+        assert client.delete(f"/api/v1/xray/symbols/blocks.1.mlp.n0?model_id={q_mid}", headers=hdrs).json()["deleted"] is True
+
+
+def test_five_unbuilt_re_engines_end_to_end(tmp_path: Path):
+    home = tmp_path / "ws_5novel"
+    init_workspace(home)
+    _make_hf_dir(home / "models" / "inbox" / "qwen-a", "qwen2", seed=71)
+    _make_hf_dir(home / "models" / "inbox" / "qwen-b", "qwen2", seed=72)
+
+    app = create_app(home)
+    with TestClient(app) as client:
+        tok = client.get("/api/v1/session").json()["token"]
+        hdrs = {"x-rexdbg-token": tok}
+        ma = client.post("/api/v1/models", json={"candidate_id": "qwen-a"}, headers=hdrs).json()["id"]
+        mb = client.post("/api/v1/models", json={"candidate_id": "qwen-b"}, headers=hdrs).json()["id"]
+
+        # 0. Verify fixed trace_target_origin propagates real non-zero gradients to earlier tokens!
+        taint_back = client.post(
+            "/api/v1/xray/taint",
+            json={"model_id": ma, "prompt": "hello world", "target_type": "token"},
+            headers=hdrs,
+        )
+        assert taint_back.status_code == 200, taint_back.text
+        tok_taints = taint_back.json()["token_taints"]
+        assert len(tok_taints) >= 2
+        assert sum(t["raw_grad_norm"] for t in tok_taints[:-1]) > 0.0
+
+        # 1. Neural FLIRT / YARA (.rexsig) offline scanner + custom rule + auto-label
+        rules_r = client.get("/api/v1/rexsig/rules")
+        assert rules_r.status_code == 200 and len(rules_r.json()["rules"]) >= 7
+        add_r = client.post(
+            "/api/v1/rexsig/rules",
+            json={"id": "custom::test_scar", "category": "custom", "severity": "info", "threshold": 1.0, "tier": 1, "description": "test"},
+            headers=hdrs,
+        )
+        assert add_r.status_code == 201, add_r.text
+        scan_r = client.post(
+            "/api/v1/rexsig/scan",
+            json={"model_id": ma, "run_microprobes": True, "auto_label_symbols": True},
+            headers=hdrs,
+        )
+        assert scan_r.status_code == 200, scan_r.text
+        sd = scan_r.json()
+        assert sd["rules_checked"] >= 8
+        assert len(sd["layer_metrics"]) == 2
+        assert 0 <= sd["tamper_risk_score"] <= 100
+
+        # 2. Circuit-Aware Spectral BinDiff + Hungarian alignment + NOP-Deflate (restores weights!)
+        b_file = next(p for p in (home / "models").rglob("model.safetensors") if mb[:8] in str(p) or p.parent.name == mb)
+        b_bytes = b_file.read_bytes()
+        bd_r = client.post(
+            "/api/v1/bindiff/spectral",
+            json={
+                "model_a_id": ma,
+                "model_b_id": mb,
+                "deflate_layer": 0,
+                "deflate_rank": 1,
+                "witness_prompt": "hello world",
+            },
+            headers=hdrs,
+        )
+        assert bd_r.status_code == 200, bd_r.text
+        bdd = bd_r.json()
+        assert bdd["layers_compared"] == 2
+        assert len(bdd["head_alignments"]) == 2
+        assert bdd["deflation"] is not None
+        assert bdd["deflation"]["kl_drift"] >= 0.0
+        assert b_file.read_bytes() == b_bytes
+
+        # 3. Multi-label Forward Activation & KV-Cache Taint Tracker
+        ft_r = client.post(
+            "/api/v1/taint/forward",
+            json={
+                "model_id": ma,
+                "prompt": "hello world",
+                "source_spans": [{"label": "UNTRUSTED", "start": 0, "end": 1, "color": "#ff3b5c"}],
+                "n_probes": 3,
+                "threshold": 0.1,
+            },
+            headers=hdrs,
+        )
+        assert ft_r.status_code == 200, ft_r.text
+        ftd = ft_r.json()
+        assert len(ftd["labels"]) == 1
+        assert len(ftd["labels"][0]["norm_heatmap"]) == 2
+        assert 0.0 <= ftd["labels"][0]["sink_taint_ratio"] <= 1.0
+
+        # 4. Dual-Pane Hex-Rays Circuit Decompiler + CEGIS Verification
+        dc_r = client.post(
+            "/api/v1/decompile/block",
+            json={
+                "model_id": ma,
+                "prompt": "hello world",
+                "layer": 1,
+                "top_neurons": 6,
+                "top_heads": 4,
+                "extra_prompts": ["foo bar"],
+            },
+            headers=hdrs,
+        )
+        assert dc_r.status_code == 200, dc_r.text
+        dcd = dc_r.json()
+        assert "def block_1_margin(" in dcd["pseudocode"]
+        assert "UNKNOWN_UNMODELED_RESIDUAL" in dcd["pseudocode"]
+        assert 0.0 <= dcd["cegis"]["faithfulness_pct"] <= 100.0
+        assert dcd["cegis"]["n_probes"] >= 2
+
+        # 5. Safe AST Watchpoint DSL validation & execution (rejects code injection!)
+        ok_wp = client.post("/api/v1/watchpoint/validate", json={"expr": "l2 > 10.0 and refusal >= 0.2"}, headers=hdrs).json()
+        assert ok_wp["valid"] is True
+        bad_wp = client.post("/api/v1/watchpoint/validate", json={"expr": "__import__('os').system('echo pwn')"}, headers=hdrs).json()
+        assert bad_wp["valid"] is False
+
+        from rexdbg.watchpoint_dsl import eval_watchpoint
+        assert eval_watchpoint("l2 > 10 and (refusal > 0.3 or nan_or_inf)", {"l2": 15.0, "refusal": 0.4}) is True
+        assert eval_watchpoint("l2 > 10 and refusal > 0.5", {"l2": 15.0, "refusal": 0.4}) is False
+
+
+

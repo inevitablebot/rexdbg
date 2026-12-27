@@ -42,6 +42,16 @@ from rexdbg.investigator import run_auto_investigation
 from rexdbg.multiturn import run_multiturn_trace
 from rexdbg.null_controls import compute_optimal_ablation, run_null_control_suite
 from rexdbg.parity import audit_runtime_vs_baked_parity
+from rexdbg.decompiler import decompile_to_pseudocode
+from rexdbg.forward_taint import run_forward_taint
+from rexdbg.rexsig import scan_model_rexsig
+from rexdbg.spectral_bindiff import run_spectral_bindiff
+from rexdbg.xray import (
+    build_model_memory_map,
+    decompile_block_xray,
+    get_tensor_hex_dump,
+    trace_target_origin,
+)
 from rexdbg.patching import run_causal_patching_trace
 from rexdbg.plugins import (
     apply_tuned_lens_probs,
@@ -166,6 +176,7 @@ def _execute_run_job(
             bool(bp.get("on_nonfinite", False)),
             bp.get("min_delta_l2"),
             bp.get("max_cosine"),
+            bp.get("watchpoint_expr"),
         )
         for bp in job.get("breakpoints") or []
     ]
@@ -1188,6 +1199,208 @@ def _execute_multiturn_job(job: dict[str, Any], event_queue: Any, workspace: Pat
             adapter.close()
 
 
+def _execute_xray_block_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = decompile_block_xray(
+            adapter,
+            workspace,
+            str(job["model_id"]),
+            str(job["prompt"]),
+            int(job["layer"]),
+            position=job.get("position"),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+            neuron_patches=job.get("neuron_patches") or None,
+            head_patches=job.get("head_patches") or None,
+            resid_patches=job.get("resid_patches") or None,
+            neuron_sort=str(job.get("neuron_sort") or "abs_logit"),
+            neuron_filter=str(job.get("neuron_filter") or ""),
+            neuron_offset=int(job.get("neuron_offset", 0)),
+            neuron_limit=int(job.get("neuron_limit", 64)),
+            resid_sort=str(job.get("resid_sort") or "abs_delta"),
+            resid_offset=int(job.get("resid_offset", 0)),
+            resid_limit=int(job.get("resid_limit", 64)),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_xray_hexdump_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = get_tensor_hex_dump(
+            adapter,
+            str(job["prompt"]),
+            str(job["node_id"]),
+            position=job.get("position"),
+            offset=int(job.get("offset", 0)),
+            count=int(job.get("count", 64)),
+            sort_mode=str(job.get("sort_mode") or "addr"),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_xray_taint_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = trace_target_origin(
+            adapter,
+            workspace,
+            str(job["model_id"]),
+            str(job["prompt"]),
+            target_type=str(job.get("target_type") or "token"),
+            target_layer=job.get("target_layer"),
+            target_id=job.get("target_id"),
+            position=job.get("position"),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+            top_k=int(job.get("top_k", 16)),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_xray_memmap_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = build_model_memory_map(adapter, str(job["model_id"]))
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_rexsig_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = scan_model_rexsig(
+            adapter,
+            workspace,
+            str(job["model_id"]),
+            run_microprobes=bool(job.get("run_microprobes", True)),
+            auto_label_symbols=bool(job.get("auto_label_symbols", False)),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_bindiff_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    ad_a = None
+    ad_b = None
+    try:
+        device = _workspace_device(workspace)
+        ad_a, _ma = open_checkpoint(Path(job["model_a_dir"]), device=device)
+        ad_b, _mb = open_checkpoint(Path(job["model_b_dir"]), device=device)
+        result = run_spectral_bindiff(
+            ad_a,
+            ad_b,
+            label_a=str(job.get("label_a") or "A"),
+            label_b=str(job.get("label_b") or "B"),
+            deflate_layer=job.get("deflate_layer"),
+            deflate_rank=int(job.get("deflate_rank", 1)),
+            witness_prompt=job.get("witness_prompt"),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if ad_a is not None:
+            ad_a.close()
+        if ad_b is not None:
+            ad_b.close()
+
+
+def _execute_fwd_taint_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = run_forward_taint(
+            adapter,
+            str(job["prompt"]),
+            source_spans=list(job.get("source_spans") or []),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+            n_probes=int(job.get("n_probes", 4)),
+            threshold=float(job.get("threshold", 0.25)),
+            seed=int(job.get("seed", 73)),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
+def _execute_decompile_job(job: dict[str, Any], event_queue: Any, workspace: Path) -> None:
+    req_id = job["novel_req_id"]
+    adapter = None
+    cached_hf = False
+    try:
+        device = _workspace_device(workspace)
+        adapter, _manifest, cached_hf = _open_cached_adapter(Path(job["model_dir"]), allow_cache=True, device=device)
+        result = decompile_to_pseudocode(
+            adapter,
+            workspace,
+            str(job["model_id"]),
+            str(job["prompt"]),
+            int(job["layer"]),
+            prompt_mode=str(job.get("prompt_mode") or "auto"),
+            top_neurons=int(job.get("top_neurons", 8)),
+            top_heads=int(job.get("top_heads", 4)),
+            extra_prompts=list(job.get("extra_prompts") or []),
+        )
+        event_queue.put({"novel_req_id": req_id, "result": result, "type": "novel_done"})
+    except Exception as exc:
+        event_queue.put({"error": str(exc), "novel_req_id": req_id, "type": "novel_done"})
+    finally:
+        if adapter is not None and not cached_hf:
+            adapter.close()
+
+
 def worker_process_main(
     job_queue: Any,
     step_queue: Any,
@@ -1255,6 +1468,22 @@ def worker_process_main(
             _execute_alignment_job(job, event_queue, workspace)
         elif jtype == "multiturn":
             _execute_multiturn_job(job, event_queue, workspace)
+        elif jtype == "xray_block":
+            _execute_xray_block_job(job, event_queue, workspace)
+        elif jtype == "xray_hexdump":
+            _execute_xray_hexdump_job(job, event_queue, workspace)
+        elif jtype == "xray_taint":
+            _execute_xray_taint_job(job, event_queue, workspace)
+        elif jtype == "xray_memmap":
+            _execute_xray_memmap_job(job, event_queue, workspace)
+        elif jtype == "rexsig_scan":
+            _execute_rexsig_job(job, event_queue, workspace)
+        elif jtype == "spectral_bindiff":
+            _execute_bindiff_job(job, event_queue, workspace)
+        elif jtype == "forward_taint":
+            _execute_fwd_taint_job(job, event_queue, workspace)
+        elif jtype == "decompile_block":
+            _execute_decompile_job(job, event_queue, workspace)
 
 
 class WorkerManager:
@@ -1572,3 +1801,27 @@ class WorkerManager:
 
     def run_multiturn_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
         return self._run_sync_job("multiturn", "novel_req_id", job, timeout)
+
+    def run_xray_block_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        return self._run_sync_job("xray_block", "novel_req_id", job, timeout)
+
+    def run_xray_hexdump_sync(self, job: dict[str, Any], timeout: float = 180.0) -> dict[str, Any]:
+        return self._run_sync_job("xray_hexdump", "novel_req_id", job, timeout)
+
+    def run_xray_taint_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        return self._run_sync_job("xray_taint", "novel_req_id", job, timeout)
+
+    def run_xray_memmap_sync(self, job: dict[str, Any], timeout: float = 180.0) -> dict[str, Any]:
+        return self._run_sync_job("xray_memmap", "novel_req_id", job, timeout)
+
+    def run_rexsig_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        return self._run_sync_job("rexsig_scan", "novel_req_id", job, timeout)
+
+    def run_bindiff_sync(self, job: dict[str, Any], timeout: float = 600.0) -> dict[str, Any]:
+        return self._run_sync_job("spectral_bindiff", "novel_req_id", job, timeout)
+
+    def run_fwd_taint_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        return self._run_sync_job("forward_taint", "novel_req_id", job, timeout)
+
+    def run_decompile_sync(self, job: dict[str, Any], timeout: float = 300.0) -> dict[str, Any]:
+        return self._run_sync_job("decompile_block", "novel_req_id", job, timeout)

@@ -30,6 +30,7 @@ export function CommandPalette() {
     commandPaletteOpen,
     setCommandPaletteOpen,
     setActiveTab,
+    openInXRay,
     setStudioSubTab,
     setDebuggerView,
     setBranchDrawerOpen,
@@ -74,6 +75,16 @@ export function CommandPalette() {
       { id: 'act-branch', group: 'Actions', label: 'Open Branch & Intervention Editor', icon: <GitBranch size={14} />, run: () => { close(); setBranchDrawerOpen(true) } },
       { id: 'act-pdf', group: 'Actions', label: 'Export Unified Research PDF Report', icon: <FileText size={14} />, run: () => { close(); void downloadPdfReport({ title: `RexDBG Report — ${activeModel?.name ?? 'Workspace'}`, model_name: activeModel?.name ?? '', sections: reportSections }) } },
       { id: 'nav-dbg', group: 'Navigate', label: 'Debugger Workspace', icon: <Cpu size={14} />, run: () => { close(); setActiveTab('debugger') } },
+      { id: 'xr-cpu', group: 'X-Ray (x64dbg)', label: 'Block X-Ray: Every-Neuron Decompiler & Registers', icon: <Cpu size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'cpu' }) } },
+      { id: 'xr-heads', group: 'X-Ray (x64dbg)', label: 'Attention Head OV Circuit X-Ray', icon: <Activity size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'heads' }) } },
+      { id: 'xr-hex', group: 'X-Ray (x64dbg)', label: 'IEEE-754 Hex & Float32 Tensor Dump', icon: <FileText size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'hex' }) } },
+      { id: 'xr-taint', group: 'X-Ray (x64dbg)', label: 'Backward Dataflow Taint Slicer', icon: <ShieldAlert size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'taint' }) } },
+      { id: 'xr-mem', group: 'X-Ray (x64dbg)', label: 'Virtual Model Memory Map (Weights & Addresses)', icon: <BarChart3 size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'memmap' }) } },
+      { id: 'xr-sym', group: 'X-Ray (x64dbg)', label: 'RE Symbols Table & Active Patch Bay', icon: <GitBranch size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'symbols' }) } },
+      { id: 'xr-sig', group: 'X-Ray (Novel RE)', label: 'Neural FLIRT / YARA (.rexsig) Offline Scanner', icon: <ShieldAlert size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'rexsig' }) } },
+      { id: 'xr-bdf', group: 'X-Ray (Novel RE)', label: 'Circuit-Aware Spectral BinDiff & NOP-Deflate', icon: <GitCompare size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'bindiff' }) } },
+      { id: 'xr-ftn', group: 'X-Ray (Novel RE)', label: 'Multi-Label Forward Activation & KV Taint Tracker', icon: <Activity size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'fwdtaint' }) } },
+      { id: 'xr-dec', group: 'X-Ray (Novel RE)', label: 'Dual-Pane Hex-Rays Circuit Decompiler (CEGIS)', icon: <FlaskConical size={14} />, run: () => { close(); openInXRay({ layer: 0, subTab: 'decompiler' }) } },
       { id: 'nav-graph', group: 'Navigate', label: 'Execution Graph View', icon: <Activity size={14} />, run: () => { close(); setActiveTab('debugger'); setDebuggerView('graph') } },
       { id: 'nav-pred', group: 'Navigate', label: 'Prediction Trajectory (Logit / Tuned Lens)', icon: <Activity size={14} />, run: () => { close(); setActiveTab('debugger'); setDebuggerView('prediction') } },
       { id: 'nav-dis', group: 'Navigate', label: 'Disassembly View', icon: <Cpu size={14} />, run: () => { close(); setActiveTab('debugger'); setDebuggerView('disassembly') } },
@@ -105,7 +116,7 @@ export function CommandPalette() {
       })
     }
     return base
-  }, [models, reportSections, selectModel, selectedModelId, setActiveTab, setBranchDrawerOpen, setCommandPaletteOpen, setDebuggerView, setStudioSubTab, startRun])
+  }, [models, openInXRay, reportSections, selectModel, selectedModelId, setActiveTab, setBranchDrawerOpen, setCommandPaletteOpen, setDebuggerView, setStudioSubTab, startRun])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()

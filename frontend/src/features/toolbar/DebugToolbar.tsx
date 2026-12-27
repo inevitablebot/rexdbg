@@ -230,6 +230,15 @@ export function DebugToolbar({ inspectorOpen, onToggleInspector }: DebugToolbarP
           Debugger
         </button>
         <button
+          className={`tab-btn ${activeTab === 'xray' ? 'active' : ''}`}
+          data-testid="tab-xray"
+          onClick={() => setActiveTab('xray')}
+          title="x64dbg Bare-Metal Block X-Ray: Every-Neuron Decompiler, OV Heads, Registers, IEEE-754 Hex Dump, Backward Taint & Memory Map"
+          style={activeTab === 'xray' ? { color: '#00ff9c', borderColor: 'rgba(0,255,156,0.5)' } : { color: '#00ff9c' }}
+        >
+          X-Ray
+        </button>
+        <button
           className={`tab-btn ${activeTab === 'compare' ? 'active' : ''}`}
           data-testid="tab-compare"
           onClick={() => setActiveTab('compare')}

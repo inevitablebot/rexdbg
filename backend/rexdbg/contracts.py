@@ -17,6 +17,7 @@ class Breakpoint(Strict):
     min_delta_l2: float | None = Field(None, ge=0)
     max_cosine: float | None = Field(None, ge=-1, le=1)
     on_nonfinite: bool = False
+    watchpoint_expr: str | None = Field(None, max_length=256)
 
 
 class SteeringConfig(Strict):
@@ -446,3 +447,125 @@ class ErrorResponse(Strict):
     code: str
     message: str
     retryable: bool = False
+
+
+class NeuronPatchSpec(Strict):
+    neuron_id: int = Field(ge=0, le=500000)
+    mode: Literal["zero", "scale", "set"] = "zero"
+    value: float = 0.0
+
+
+class HeadPatchSpec(Strict):
+    head_id: int = Field(ge=0, le=512)
+    mode: Literal["zero", "scale"] = "zero"
+    value: float = 0.0
+
+
+class ResidPatchSpec(Strict):
+    dim: int = Field(ge=0, le=65536)
+    mode: Literal["zero", "scale", "set"] = "zero"
+    value: float = 0.0
+
+
+class XRayBlockIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    layer: int = Field(ge=0, le=256)
+    position: int | None = Field(None, ge=0, le=131072)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    neuron_patches: list[NeuronPatchSpec] = Field(default_factory=list, max_length=128)
+    head_patches: list[HeadPatchSpec] = Field(default_factory=list, max_length=64)
+    resid_patches: list[ResidPatchSpec] = Field(default_factory=list, max_length=128)
+    neuron_sort: Literal["abs_logit", "activation", "refusal_push", "refusal_abs", "neuron_id", "gate", "patched"] = "abs_logit"
+    neuron_filter: str = Field("", max_length=80)
+    neuron_offset: int = Field(0, ge=0, le=500000)
+    neuron_limit: int = Field(64, ge=1, le=256)
+    resid_sort: Literal["abs_delta", "dim", "abs_out", "abs_attn", "abs_mlp"] = "abs_delta"
+    resid_offset: int = Field(0, ge=0, le=65536)
+    resid_limit: int = Field(64, ge=1, le=256)
+
+
+class XRayHexDumpIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    node_id: str = Field(min_length=1, max_length=96)
+    position: int | None = Field(None, ge=0, le=131072)
+    offset: int = Field(0, ge=0, le=5000000)
+    count: int = Field(64, ge=8, le=256)
+    sort_mode: Literal["addr", "abs", "desc", "asc"] = "addr"
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class XRayTaintIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    target_type: Literal["token", "neuron", "head", "refusal"] = "token"
+    target_layer: int | None = Field(None, ge=0, le=256)
+    target_id: int | None = Field(None, ge=0, le=500000)
+    position: int | None = Field(None, ge=0, le=131072)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    top_k: int = Field(16, ge=4, le=64)
+
+
+class SymbolUpsertIn(Strict):
+    model_id: str
+    target_id: str = Field(min_length=1, max_length=96)
+    label: str = Field(min_length=1, max_length=80)
+    comment: str = Field("", max_length=500)
+    color: str = Field("#00ff9c", max_length=24)
+    tag: str = Field("re", max_length=32)
+
+
+class RexSigScanIn(Strict):
+    model_id: str
+    run_microprobes: bool = True
+    auto_label_symbols: bool = False
+
+
+class RexSigRuleIn(Strict):
+    id: str = Field(min_length=2, max_length=96)
+    category: Literal["tamper", "std", "sec", "custom"] = "custom"
+    description: str = Field("", max_length=400)
+    severity: Literal["high", "medium", "info"] = "info"
+    threshold: float = Field(0.5, ge=0.0, le=1000.0)
+    tier: Literal[1, 2] = 1
+
+
+class SpectralBinDiffIn(Strict):
+    model_a_id: str
+    model_b_id: str
+    deflate_layer: int | None = Field(None, ge=0, le=256)
+    deflate_rank: int = Field(1, ge=1, le=16)
+    witness_prompt: str | None = Field(None, max_length=4096)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+
+
+class TaintSpanSpec(Strict):
+    label: str = Field("UNTRUSTED", min_length=1, max_length=24)
+    start: int = Field(0, ge=0, le=131072)
+    end: int = Field(0, ge=0, le=131072)
+    color: str = Field("#ff3b5c", max_length=24)
+
+
+class ForwardTaintIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    source_spans: list[TaintSpanSpec] = Field(min_length=1, max_length=8)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    n_probes: int = Field(4, ge=2, le=12)
+    threshold: float = Field(0.25, ge=0.0, le=1.0)
+    seed: int = 73
+
+
+class DecompileBlockIn(Strict):
+    model_id: str
+    prompt: str = Field(min_length=1, max_length=4096)
+    layer: int = Field(ge=0, le=256)
+    prompt_mode: Literal["auto", "chat", "raw"] = "auto"
+    top_neurons: int = Field(8, ge=2, le=24)
+    top_heads: int = Field(4, ge=1, le=16)
+    extra_prompts: list[str] = Field(default_factory=list, max_length=6)
+
+
+class WatchpointValidateIn(Strict):
+    expr: str = Field(min_length=1, max_length=256)

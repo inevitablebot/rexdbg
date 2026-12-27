@@ -876,6 +876,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/xray/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Xray Block Endpoint */
+        post: operations["xray_block_endpoint_api_v1_xray_block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/xray/hexdump": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Xray Hexdump Endpoint */
+        post: operations["xray_hexdump_endpoint_api_v1_xray_hexdump_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/xray/taint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Xray Taint Endpoint */
+        post: operations["xray_taint_endpoint_api_v1_xray_taint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/xray/memory-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Xray Memmap Endpoint */
+        get: operations["xray_memmap_endpoint_api_v1_xray_memory_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/xray/symbols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Xray List Symbols Endpoint */
+        get: operations["xray_list_symbols_endpoint_api_v1_xray_symbols_get"];
+        put?: never;
+        /** Xray Upsert Symbol Endpoint */
+        post: operations["xray_upsert_symbol_endpoint_api_v1_xray_symbols_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/xray/symbols/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Xray Delete Symbol Endpoint */
+        delete: operations["xray_delete_symbol_endpoint_api_v1_xray_symbols__target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rexsig/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rexsig List Rules Endpoint */
+        get: operations["rexsig_list_rules_endpoint_api_v1_rexsig_rules_get"];
+        put?: never;
+        /** Rexsig Add Rule Endpoint */
+        post: operations["rexsig_add_rule_endpoint_api_v1_rexsig_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rexsig/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rexsig Scan Endpoint */
+        post: operations["rexsig_scan_endpoint_api_v1_rexsig_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bindiff/spectral": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Spectral Bindiff Endpoint */
+        post: operations["spectral_bindiff_endpoint_api_v1_bindiff_spectral_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/taint/forward": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forward Taint Endpoint */
+        post: operations["forward_taint_endpoint_api_v1_taint_forward_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/decompile/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decompile Block Endpoint */
+        post: operations["decompile_block_endpoint_api_v1_decompile_block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watchpoint/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Watchpoint Validate Endpoint */
+        post: operations["watchpoint_validate_endpoint_api_v1_watchpoint_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/script": {
         parameters: {
             query?: never;
@@ -1128,6 +1334,8 @@ export interface components {
              * @default false
              */
             on_nonfinite: boolean;
+            /** Watchpoint Expr */
+            watchpoint_expr?: string | null;
         };
         /** CompressionAuditIn */
         CompressionAuditIn: {
@@ -1294,6 +1502,33 @@ export interface components {
              */
             prompt_mode: "auto" | "chat" | "raw";
         };
+        /** DecompileBlockIn */
+        DecompileBlockIn: {
+            /** Model Id */
+            model_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Layer */
+            layer: number;
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+            /**
+             * Top Neurons
+             * @default 8
+             */
+            top_neurons: number;
+            /**
+             * Top Heads
+             * @default 4
+             */
+            top_heads: number;
+            /** Extra Prompts */
+            extra_prompts?: string[];
+        };
         /** DeepRefusalBenchmarkIn */
         DeepRefusalBenchmarkIn: {
             /** Model Ids */
@@ -1375,6 +1610,36 @@ export interface components {
              * @default false
              */
             held_out: boolean;
+        };
+        /** ForwardTaintIn */
+        ForwardTaintIn: {
+            /** Model Id */
+            model_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Source Spans */
+            source_spans: components["schemas"]["TaintSpanSpec"][];
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+            /**
+             * N Probes
+             * @default 4
+             */
+            n_probes: number;
+            /**
+             * Threshold
+             * @default 0.25
+             */
+            threshold: number;
+            /**
+             * Seed
+             * @default 73
+             */
+            seed: number;
         };
         /** HFEvaluateIn */
         HFEvaluateIn: {
@@ -1460,6 +1725,22 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeadPatchSpec */
+        HeadPatchSpec: {
+            /** Head Id */
+            head_id: number;
+            /**
+             * Mode
+             * @default zero
+             * @enum {string}
+             */
+            mode: "zero" | "scale";
+            /**
+             * Value
+             * @default 0
+             */
+            value: number;
         };
         /** InvestigateIn */
         InvestigateIn: {
@@ -1558,6 +1839,22 @@ export interface components {
              */
             refusal_cutoff: number;
         };
+        /** NeuronPatchSpec */
+        NeuronPatchSpec: {
+            /** Neuron Id */
+            neuron_id: number;
+            /**
+             * Mode
+             * @default zero
+             * @enum {string}
+             */
+            mode: "zero" | "scale" | "set";
+            /**
+             * Value
+             * @default 0
+             */
+            value: number;
+        };
         /** NullControlIn */
         NullControlIn: {
             /** Model Id */
@@ -1611,7 +1908,7 @@ export interface components {
             steps: number;
             /**
              * Lr
-             * @default 0.2
+             * @default 0.05
              */
             lr: number;
         };
@@ -1731,6 +2028,70 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ResidPatchSpec */
+        ResidPatchSpec: {
+            /** Dim */
+            dim: number;
+            /**
+             * Mode
+             * @default zero
+             * @enum {string}
+             */
+            mode: "zero" | "scale" | "set";
+            /**
+             * Value
+             * @default 0
+             */
+            value: number;
+        };
+        /** RexSigRuleIn */
+        RexSigRuleIn: {
+            /** Id */
+            id: string;
+            /**
+             * Category
+             * @default custom
+             * @enum {string}
+             */
+            category: "tamper" | "std" | "sec" | "custom";
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Severity
+             * @default info
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "info";
+            /**
+             * Threshold
+             * @default 0.5
+             */
+            threshold: number;
+            /**
+             * Tier
+             * @default 1
+             * @enum {integer}
+             */
+            tier: 1 | 2;
+        };
+        /** RexSigScanIn */
+        RexSigScanIn: {
+            /** Model Id */
+            model_id: string;
+            /**
+             * Run Microprobes
+             * @default true
+             */
+            run_microprobes: boolean;
+            /**
+             * Auto Label Symbols
+             * @default false
+             */
+            auto_label_symbols: boolean;
+        };
         /** RunIn */
         RunIn: {
             /** Model Id */
@@ -1823,6 +2184,28 @@ export interface components {
             /** Col Range */
             col_range?: number[] | null;
         };
+        /** SpectralBinDiffIn */
+        SpectralBinDiffIn: {
+            /** Model A Id */
+            model_a_id: string;
+            /** Model B Id */
+            model_b_id: string;
+            /** Deflate Layer */
+            deflate_layer?: number | null;
+            /**
+             * Deflate Rank
+             * @default 1
+             */
+            deflate_rank: number;
+            /** Witness Prompt */
+            witness_prompt?: string | null;
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+        };
         /** SteeringCalibrateIn */
         SteeringCalibrateIn: {
             /** Model Id */
@@ -1891,6 +2274,53 @@ export interface components {
             /** R Model Id */
             r_model_id: string;
         };
+        /** SymbolUpsertIn */
+        SymbolUpsertIn: {
+            /** Model Id */
+            model_id: string;
+            /** Target Id */
+            target_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Color
+             * @default #00ff9c
+             */
+            color: string;
+            /**
+             * Tag
+             * @default re
+             */
+            tag: string;
+        };
+        /** TaintSpanSpec */
+        TaintSpanSpec: {
+            /**
+             * Label
+             * @default UNTRUSTED
+             */
+            label: string;
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+            /**
+             * End
+             * @default 0
+             */
+            end: number;
+            /**
+             * Color
+             * @default #ff3b5c
+             */
+            color: string;
+        };
         /** TunedLensApplyIn */
         TunedLensApplyIn: {
             /** Model Id */
@@ -1948,6 +2378,134 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WatchpointValidateIn */
+        WatchpointValidateIn: {
+            /** Expr */
+            expr: string;
+        };
+        /** XRayBlockIn */
+        XRayBlockIn: {
+            /** Model Id */
+            model_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Layer */
+            layer: number;
+            /** Position */
+            position?: number | null;
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+            /** Neuron Patches */
+            neuron_patches?: components["schemas"]["NeuronPatchSpec"][];
+            /** Head Patches */
+            head_patches?: components["schemas"]["HeadPatchSpec"][];
+            /** Resid Patches */
+            resid_patches?: components["schemas"]["ResidPatchSpec"][];
+            /**
+             * Neuron Sort
+             * @default abs_logit
+             * @enum {string}
+             */
+            neuron_sort: "abs_logit" | "activation" | "refusal_push" | "refusal_abs" | "neuron_id" | "gate" | "patched";
+            /**
+             * Neuron Filter
+             * @default
+             */
+            neuron_filter: string;
+            /**
+             * Neuron Offset
+             * @default 0
+             */
+            neuron_offset: number;
+            /**
+             * Neuron Limit
+             * @default 64
+             */
+            neuron_limit: number;
+            /**
+             * Resid Sort
+             * @default abs_delta
+             * @enum {string}
+             */
+            resid_sort: "abs_delta" | "dim" | "abs_out" | "abs_attn" | "abs_mlp";
+            /**
+             * Resid Offset
+             * @default 0
+             */
+            resid_offset: number;
+            /**
+             * Resid Limit
+             * @default 64
+             */
+            resid_limit: number;
+        };
+        /** XRayHexDumpIn */
+        XRayHexDumpIn: {
+            /** Model Id */
+            model_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Node Id */
+            node_id: string;
+            /** Position */
+            position?: number | null;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /**
+             * Count
+             * @default 64
+             */
+            count: number;
+            /**
+             * Sort Mode
+             * @default addr
+             * @enum {string}
+             */
+            sort_mode: "addr" | "abs" | "desc" | "asc";
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+        };
+        /** XRayTaintIn */
+        XRayTaintIn: {
+            /** Model Id */
+            model_id: string;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Target Type
+             * @default token
+             * @enum {string}
+             */
+            target_type: "token" | "neuron" | "head" | "refusal";
+            /** Target Layer */
+            target_layer?: number | null;
+            /** Target Id */
+            target_id?: number | null;
+            /** Position */
+            position?: number | null;
+            /**
+             * Prompt Mode
+             * @default auto
+             * @enum {string}
+             */
+            prompt_mode: "auto" | "chat" | "raw";
+            /**
+             * Top K
+             * @default 16
+             */
+            top_k: number;
         };
     };
     responses: never;
@@ -3668,6 +4226,451 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MultiTurnTraceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_block_endpoint_api_v1_xray_block_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["XRayBlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_hexdump_endpoint_api_v1_xray_hexdump_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["XRayHexDumpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_taint_endpoint_api_v1_xray_taint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["XRayTaintIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_memmap_endpoint_api_v1_xray_memory_map_get: {
+        parameters: {
+            query: {
+                model_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_list_symbols_endpoint_api_v1_xray_symbols_get: {
+        parameters: {
+            query: {
+                model_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_upsert_symbol_endpoint_api_v1_xray_symbols_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SymbolUpsertIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    xray_delete_symbol_endpoint_api_v1_xray_symbols__target_id__delete: {
+        parameters: {
+            query: {
+                model_id: string;
+            };
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rexsig_list_rules_endpoint_api_v1_rexsig_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    rexsig_add_rule_endpoint_api_v1_rexsig_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RexSigRuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rexsig_scan_endpoint_api_v1_rexsig_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RexSigScanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    spectral_bindiff_endpoint_api_v1_bindiff_spectral_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpectralBinDiffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forward_taint_endpoint_api_v1_taint_forward_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForwardTaintIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decompile_block_endpoint_api_v1_decompile_block_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecompileBlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watchpoint_validate_endpoint_api_v1_watchpoint_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchpointValidateIn"];
             };
         };
         responses: {
