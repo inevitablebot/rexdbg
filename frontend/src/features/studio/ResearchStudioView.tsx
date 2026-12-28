@@ -98,6 +98,63 @@ export function ResearchStudioView() {
   const [infoMsg, setInfoMsg] = useState<string | null>(null)
   const [pdfBusy, setPdfBusy] = useState(false)
   const [scriptBusy, setScriptBusy] = useState(false)
+  const [showAllStudioTabs, setShowAllStudioTabs] = useState(false)
+
+  const STUDIO_GROUPS: Array<{
+    id: 'find' | 'stress' | 'geometry' | 'save'
+    label: string
+    desc: string
+    color: string
+    tabs: Array<typeof studioSubTab>
+  }> = [
+    {
+      id: 'find',
+      label: '1 · Find Why',
+      desc: 'Pinpoint which layers, attention heads, or conversation turns drive an answer.',
+      color: '#38bdf8',
+      tabs: ['investigator', 'attribution', 'patching', 'multiturn'],
+    },
+    {
+      id: 'stress',
+      label: '2 · Stress Test',
+      desc: 'Try edge-case prompts, test compression loss, or verify edits against random null controls.',
+      color: '#fb7185',
+      tabs: ['counterfactual', 'fuzzer', 'compression', 'controls'],
+    },
+    {
+      id: 'geometry',
+      label: '3 · Geometry & Lab',
+      desc: 'Explore 3-D concept directions, compare models (CKA/Procrustes), run benchmarks & plugins.',
+      color: '#a78bfa',
+      tabs: ['geometry', 'alignment', 'benchmark', 'plugins'],
+    },
+    {
+      id: 'save',
+      label: '4 · Save & Report',
+      desc: 'Store lightweight LoRA delta branches and pin verified runs into the SHA-256 ledger.',
+      color: '#34d399',
+      tabs: ['delta', 'ledger'],
+    },
+  ]
+
+  const TOOL_HELP: Record<typeof studioSubTab, string> = {
+    investigator: 'Auto-Investigator automatically scans the model and explains which layers and neurons drive your prompt.',
+    counterfactual: 'Counterfactual Fork edits one internal layer mid-prompt to compare two "what-if" outcomes side by side.',
+    geometry: 'Concept Lab visualizes your prompt and steering concepts in interactive 3-D space.',
+    fuzzer: 'Neural Fuzzer hunts for small activation nudges that trigger hidden behaviors or flip outputs.',
+    attribution: 'AtP / Edge-Mask ranks which parts of the network matter most in a single fast pass.',
+    controls: 'OA & Nulls checks whether a steering effect is real compared to random direction controls.',
+    compression: 'Quant Audit compares FP16 vs quantized precision loss layer by layer.',
+    alignment: 'CKA / Procrustes measures how closely two models represent the same concepts.',
+    multiturn: 'Multi-Turn traces how safety or instructions drift across a back-and-forth chat.',
+    patching: 'Path Patching verifies which attention-head-to-layer connections carry a decision.',
+    benchmark: 'DeepRefusal runs structured refusal-resistance curves across multiple checkpoints.',
+    plugins: 'Plugins lets you plug in Tuned Lens, Sparse Autoencoders (SAE), or DAS rotations.',
+    delta: 'LoRA Deltas saves your edits as tiny adapter files instead of copying multi-GB models.',
+    ledger: 'Ledger stores timestamped SHA-256 fingerprints of your findings for reproducible reports.',
+  }
+
+  const activeGroup = STUDIO_GROUPS.find((g) => g.tabs.includes(studioSubTab)) ?? STUDIO_GROUPS[0]
 
   useEffect(() => {
     if (selectedModelId) setTargetModelId(selectedModelId)
@@ -514,107 +571,170 @@ export function ResearchStudioView() {
         </div>
       </div>
 
-      {/* Studio Sub-Navigation */}
-      <div className="studio-subnav">
+      {/* Studio 4-Bucket Goal Navigation (keeps all 14 tools organized cleanly) */}
+      <div className="studio-bucket-row">
+        {STUDIO_GROUPS.map((g) => {
+          const isAct = activeGroup.id === g.id && !showAllStudioTabs
+          return (
+            <button
+              key={g.id}
+              className={`studio-bucket-card ${isAct ? 'active' : ''}`}
+              style={{ ['--bucket-col' as string]: g.color }}
+              onClick={() => {
+                setShowAllStudioTabs(false)
+                if (!g.tabs.includes(studioSubTab)) setStudioSubTab(g.tabs[0])
+              }}
+            >
+              <strong style={{ color: isAct ? g.color : '#f1f5f9' }}>{g.label}</strong>
+              <span>{g.desc}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Tools inside selected bucket (or All 14 toggle) */}
+      <div className="studio-subnav" style={{ alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', flex: 1 }}>
+          {(showAllStudioTabs || activeGroup.tabs.includes('investigator')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'investigator' ? 'active' : ''}`}
+              data-testid="studio-tab-investigator"
+              onClick={() => setStudioSubTab('investigator')}
+            >
+              <Sparkles size={13} /> Auto-Investigator
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('counterfactual')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'counterfactual' ? 'active' : ''}`}
+              data-testid="studio-tab-counterfactual"
+              onClick={() => setStudioSubTab('counterfactual')}
+            >
+              <GitFork size={13} /> Counterfactual Fork
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('geometry')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'geometry' ? 'active' : ''}`}
+              data-testid="studio-tab-geometry"
+              onClick={() => setStudioSubTab('geometry')}
+            >
+              <Layers size={13} /> Concept Lab (3D)
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('fuzzer')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'fuzzer' ? 'active' : ''}`}
+              data-testid="studio-tab-fuzzer"
+              onClick={() => setStudioSubTab('fuzzer')}
+            >
+              <Zap size={13} /> Neural Fuzzer
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('attribution')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'attribution' ? 'active' : ''}`}
+              data-testid="studio-tab-attribution"
+              onClick={() => setStudioSubTab('attribution')}
+            >
+              <Zap size={13} /> AtP / Edge-Mask
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('controls')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'controls' ? 'active' : ''}`}
+              data-testid="studio-tab-controls"
+              onClick={() => setStudioSubTab('controls')}
+            >
+              <Scale size={13} /> OA &amp; Nulls / Suites
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('compression')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'compression' ? 'active' : ''}`}
+              data-testid="studio-tab-compression"
+              onClick={() => setStudioSubTab('compression')}
+            >
+              <Database size={13} /> Quant Audit
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('alignment')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'alignment' ? 'active' : ''}`}
+              data-testid="studio-tab-alignment"
+              onClick={() => setStudioSubTab('alignment')}
+            >
+              <GitCompare size={13} /> CKA / Procrustes
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('multiturn')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'multiturn' ? 'active' : ''}`}
+              data-testid="studio-tab-multiturn"
+              onClick={() => setStudioSubTab('multiturn')}
+            >
+              <MessageSquareWarning size={13} /> Multi-Turn
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('patching')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'patching' ? 'active' : ''}`}
+              data-testid="studio-tab-patching"
+              onClick={() => setStudioSubTab('patching')}
+            >
+              <Activity size={13} /> Path Patching
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('benchmark')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'benchmark' ? 'active' : ''}`}
+              data-testid="studio-tab-benchmark"
+              onClick={() => setStudioSubTab('benchmark')}
+            >
+              <ShieldAlert size={13} /> DeepRefusal
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('plugins')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'plugins' ? 'active' : ''}`}
+              data-testid="studio-tab-plugins"
+              onClick={() => setStudioSubTab('plugins')}
+            >
+              <Puzzle size={13} /> Plugins
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('delta')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'delta' ? 'active' : ''}`}
+              data-testid="studio-tab-delta"
+              onClick={() => setStudioSubTab('delta')}
+            >
+              <GitFork size={13} /> LoRA Deltas
+              {deltaBranches.length > 0 && <span className="pill accent" style={{ padding: '0 5px', fontSize: 9 }}>{deltaBranches.length}</span>}
+            </button>
+          )}
+          {(showAllStudioTabs || activeGroup.tabs.includes('ledger')) && (
+            <button
+              className={`studio-nav-pill ${studioSubTab === 'ledger' ? 'active' : ''}`}
+              data-testid="studio-tab-ledger"
+              onClick={() => setStudioSubTab('ledger')}
+            >
+              <Bookmark size={13} /> Ledger
+            </button>
+          )}
+        </div>
         <button
-          className={`studio-nav-pill ${studioSubTab === 'investigator' ? 'active' : ''}`}
-          data-testid="studio-tab-investigator"
-          onClick={() => setStudioSubTab('investigator')}
+          style={{ fontSize: 10, padding: '3px 8px', whiteSpace: 'nowrap' }}
+          onClick={() => setShowAllStudioTabs((v) => !v)}
         >
-          <Sparkles size={13} /> Auto-Investigator
+          {showAllStudioTabs ? 'Group View' : 'Show all 14'}
         </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'counterfactual' ? 'active' : ''}`}
-          data-testid="studio-tab-counterfactual"
-          onClick={() => setStudioSubTab('counterfactual')}
-        >
-          <GitFork size={13} /> Counterfactual Fork
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'geometry' ? 'active' : ''}`}
-          data-testid="studio-tab-geometry"
-          onClick={() => setStudioSubTab('geometry')}
-        >
-          <Layers size={13} /> Concept Lab (3D)
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'fuzzer' ? 'active' : ''}`}
-          data-testid="studio-tab-fuzzer"
-          onClick={() => setStudioSubTab('fuzzer')}
-        >
-          <Zap size={13} /> Neural Fuzzer
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'attribution' ? 'active' : ''}`}
-          data-testid="studio-tab-attribution"
-          onClick={() => setStudioSubTab('attribution')}
-        >
-          <Zap size={13} /> AtP / Edge-Mask
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'controls' ? 'active' : ''}`}
-          data-testid="studio-tab-controls"
-          onClick={() => setStudioSubTab('controls')}
-        >
-          <Scale size={13} /> OA &amp; Nulls / Suites
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'compression' ? 'active' : ''}`}
-          data-testid="studio-tab-compression"
-          onClick={() => setStudioSubTab('compression')}
-        >
-          <Database size={13} /> Quant Audit
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'alignment' ? 'active' : ''}`}
-          data-testid="studio-tab-alignment"
-          onClick={() => setStudioSubTab('alignment')}
-        >
-          <GitCompare size={13} /> CKA / Procrustes
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'multiturn' ? 'active' : ''}`}
-          data-testid="studio-tab-multiturn"
-          onClick={() => setStudioSubTab('multiturn')}
-        >
-          <MessageSquareWarning size={13} /> Multi-Turn
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'patching' ? 'active' : ''}`}
-          data-testid="studio-tab-patching"
-          onClick={() => setStudioSubTab('patching')}
-        >
-          <Activity size={13} /> Path Patching
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'benchmark' ? 'active' : ''}`}
-          data-testid="studio-tab-benchmark"
-          onClick={() => setStudioSubTab('benchmark')}
-        >
-          <ShieldAlert size={13} /> DeepRefusal
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'plugins' ? 'active' : ''}`}
-          data-testid="studio-tab-plugins"
-          onClick={() => setStudioSubTab('plugins')}
-        >
-          <Puzzle size={13} /> Plugins
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'delta' ? 'active' : ''}`}
-          data-testid="studio-tab-delta"
-          onClick={() => setStudioSubTab('delta')}
-        >
-          <GitFork size={13} /> LoRA Deltas
-          {deltaBranches.length > 0 && <span className="pill accent" style={{ padding: '0 5px', fontSize: 9 }}>{deltaBranches.length}</span>}
-        </button>
-        <button
-          className={`studio-nav-pill ${studioSubTab === 'ledger' ? 'active' : ''}`}
-          data-testid="studio-tab-ledger"
-          onClick={() => setStudioSubTab('ledger')}
-        >
-          <Bookmark size={13} /> Ledger
-        </button>
+      </div>
+
+      {/* Plain-English helper bar for the active tool */}
+      <div className="studio-help-banner">
+        <span className="mono" style={{ color: activeGroup.color, fontWeight: 700, fontSize: 10 }}>WHAT THIS DOES</span>
+        <span>{TOOL_HELP[studioSubTab]}</span>
       </div>
 
       {error && <div className="pill danger" style={{ padding: '6px 10px' }}>{error}</div>}

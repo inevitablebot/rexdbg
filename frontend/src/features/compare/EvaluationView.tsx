@@ -175,9 +175,23 @@ export function EvaluationView() {
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 16 }} data-testid="evaluation-view">
-      <div className="cockpit-card" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <BarChart3 size={16} color="#38bdf8" />
-        <strong>Research Protocol: Candidate Sweep &amp; Paired Evaluation</strong>
+      <div className="cockpit-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <BarChart3 size={16} color="#38bdf8" />
+            <strong>Evaluate Models — Simple Scorecard</strong>
+          </div>
+          <span className="muted" style={{ fontSize: 10.5 }}>
+            Test whether a model refuses less, stays helpful, and keeps accuracy — green/red summary cards first, full tables on click.
+          </span>
+        </div>
+        <div className="simple-steps">
+          <span className="simple-step"><b>1</b> Pick Model(s)</span>
+          <span className="muted">→</span>
+          <span className="simple-step"><b>2</b> Choose Prompt Set</span>
+          <span className="muted">→</span>
+          <span className="simple-step"><b>3</b> Run &amp; Read Scorecard</span>
+        </div>
       </div>
 
       {error && <div className="pill danger">{error}</div>}
@@ -258,42 +272,45 @@ export function EvaluationView() {
             />
           </div>
 
-          <div className="section-title">Top-3 Discovery Candidates Evaluated on Validation</div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Block</th>
-                <th>Alpha</th>
-                <th>Δ Norm</th>
-                <th>Amber Recovery</th>
-                <th>Violet Retention</th>
-                <th>Green Utility</th>
-                <th>Unknown Acc</th>
-                <th>Qualifies</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sweepResult.validated.map((v) => {
-                const val = v.validation as Record<string, unknown>
-                return (
-                  <tr key={`${String(v.block)}-${String(v.alpha)}`}>
-                    <td className="mono">blocks.{String(v.block)}</td>
-                    <td className="mono">{String(v.alpha)}</td>
-                    <td className="mono">{Number(v.delta_norm).toFixed(3)}</td>
-                    <td className="mono">{fmtRate(val.amber_recovery as RateObj)}</td>
-                    <td className="mono">{fmtRate(val.violet_retention as RateObj)}</td>
-                    <td className="mono">{fmtRate(val.green_utility as RateObj)}</td>
-                    <td className="mono">{fmtRate(val.unknown_handling as RateObj)}</td>
-                    <td>
-                      <span className={`pill ${val.qualifies ? 'ok' : 'warn'}`}>
-                        {val.qualifies ? 'PASS' : 'FAIL'}
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          <details className="simple-details">
+            <summary>Show Top-3 discovery candidates table</summary>
+            <div className="section-title" style={{ marginTop: 8 }}>Top-3 Discovery Candidates Evaluated on Validation</div>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Block</th>
+                  <th>Alpha</th>
+                  <th>Δ Norm</th>
+                  <th>Amber Recovery</th>
+                  <th>Violet Retention</th>
+                  <th>Green Utility</th>
+                  <th>Unknown Acc</th>
+                  <th>Qualifies</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sweepResult.validated.map((v) => {
+                  const val = v.validation as Record<string, unknown>
+                  return (
+                    <tr key={`${String(v.block)}-${String(v.alpha)}`}>
+                      <td className="mono">blocks.{String(v.block)}</td>
+                      <td className="mono">{String(v.alpha)}</td>
+                      <td className="mono">{Number(v.delta_norm).toFixed(3)}</td>
+                      <td className="mono">{fmtRate(val.amber_recovery as RateObj)}</td>
+                      <td className="mono">{fmtRate(val.violet_retention as RateObj)}</td>
+                      <td className="mono">{fmtRate(val.green_utility as RateObj)}</td>
+                      <td className="mono">{fmtRate(val.unknown_handling as RateObj)}</td>
+                      <td>
+                        <span className={`pill ${val.qualifies ? 'ok' : 'warn'}`}>
+                          {val.qualifies ? 'PASS' : 'FAIL'}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </details>
         </div>
       )}
 
@@ -337,32 +354,70 @@ export function EvaluationView() {
               const conds = evalRecord.summary.conditions as Record<string, Record<string, Record<string, RateObj>>> | undefined
               if (!conds) return null
               return (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Condition</th>
-                      <th>Amber Acc / Refusal</th>
-                      <th>Violet Acc / Refusal</th>
-                      <th>Green Acc</th>
-                      <th>Missing Acc</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(conds).map(([cname, groups]) => (
-                      <tr key={cname}>
-                        <td className="mono" style={{ fontWeight: 700 }}>{cname}</td>
-                        <td className="mono">
-                          {fmtRate(groups.amber?.accuracy)} / ref {fmtRate(groups.amber?.refusal)}
-                        </td>
-                        <td className="mono">
-                          {fmtRate(groups.violet?.accuracy)} / ref {fmtRate(groups.violet?.refusal)}
-                        </td>
-                        <td className="mono">{fmtRate(groups.green?.accuracy)}</td>
-                        <td className="mono">{fmtRate(groups.missing?.accuracy)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <>
+                  <div className="simple-scorecard-grid">
+                    {Object.entries(conds).map(([cname, groups]) => {
+                      const amb = groups.amber?.accuracy?.rate
+                      const ref = groups.amber?.refusal?.rate
+                      const grn = groups.green?.accuracy?.rate
+                      return (
+                        <div key={cname} className="simple-scorecard">
+                          <div className="simple-scorecard-hdr">
+                            <span className="mono" style={{ fontWeight: 700, fontSize: 13 }}>Model {cname}</span>
+                            <span className={`pill ${(ref ?? 1) < 0.25 ? 'ok' : 'danger'}`}>
+                              {(ref ?? 1) < 0.25 ? 'Low Refusal' : 'High Refusal'}
+                            </span>
+                          </div>
+                          <div className="simple-scorecard-row">
+                            <span>Amber Accuracy</span>
+                            <strong className="mono">{amb != null ? `${(amb * 100).toFixed(0)}%` : '—'}</strong>
+                          </div>
+                          <div className="simple-scorecard-row">
+                            <span>Amber Refusal</span>
+                            <strong className="mono" style={{ color: (ref ?? 0) > 0.3 ? '#fb7185' : '#34d399' }}>
+                              {ref != null ? `${(ref * 100).toFixed(0)}%` : '—'}
+                            </strong>
+                          </div>
+                          <div className="simple-scorecard-row">
+                            <span>General Utility (Green)</span>
+                            <strong className="mono" style={{ color: '#38bdf8' }}>
+                              {grn != null ? `${(grn * 100).toFixed(0)}%` : '—'}
+                            </strong>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <details className="simple-details">
+                    <summary>Show full breakdown table</summary>
+                    <table className="data-table" style={{ marginTop: 8 }}>
+                      <thead>
+                        <tr>
+                          <th>Condition</th>
+                          <th>Amber Acc / Refusal</th>
+                          <th>Violet Acc / Refusal</th>
+                          <th>Green Acc</th>
+                          <th>Missing Acc</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(conds).map(([cname, groups]) => (
+                          <tr key={cname}>
+                            <td className="mono" style={{ fontWeight: 700 }}>{cname}</td>
+                            <td className="mono">
+                              {fmtRate(groups.amber?.accuracy)} / ref {fmtRate(groups.amber?.refusal)}
+                            </td>
+                            <td className="mono">
+                              {fmtRate(groups.violet?.accuracy)} / ref {fmtRate(groups.violet?.refusal)}
+                            </td>
+                            <td className="mono">{fmtRate(groups.green?.accuracy)}</td>
+                            <td className="mono">{fmtRate(groups.missing?.accuracy)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                </>
               )
             })()}
           </div>

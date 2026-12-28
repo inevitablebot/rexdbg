@@ -50,7 +50,7 @@ import type {
 import { createInitialSession, reconstructAtSeq, reduceTraceEvent } from './reducer'
 
 export type MainTab = 'debugger' | 'xray' | 'compare' | 'evaluate' | 'studio'
-export type XRaySubTab = 'cpu' | 'heads' | 'hex' | 'taint' | 'memmap' | 'symbols' | 'rexsig' | 'bindiff' | 'fwdtaint' | 'decompiler'
+export type XRaySubTab = 'visual' | 'cpu' | 'heads' | 'hex' | 'taint' | 'memmap' | 'symbols' | 'rexsig' | 'bindiff' | 'fwdtaint' | 'decompiler'
 export interface XRayFocusState {
   layer: number
   subTab?: XRaySubTab

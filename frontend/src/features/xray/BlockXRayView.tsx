@@ -27,6 +27,7 @@ import {
   RexSigPanel,
   SpectralBinDiffPanel,
 } from './NovelREPanels'
+import { NeuronCanvasView } from './NeuronCanvasView'
 import {
   createLedgerEntry,
   deleteXRaySymbol,
@@ -77,8 +78,9 @@ export function BlockXRayView() {
   const numLayers = activeModel?.config.layers ?? 4
   const cached = xrayCache[modelId] ?? {}
 
-  const subTab: XRaySubTab = cached.subTab ?? 'cpu'
+  const subTab: XRaySubTab = cached.subTab ?? 'visual'
   const setSubTab = (v: XRaySubTab) => { if (modelId) patchXRayCache(modelId, { subTab: v }) }
+  const [xrayMode, setXrayMode] = useState<'simple' | 'pro'>('simple')
   const layer = cached.layer ?? 0
   const setLayer = (v: number) => { if (modelId) patchXRayCache(modelId, { layer: v }) }
   const prompt = cached.prompt ?? (globalPrompt || 'what is amber record 4')
@@ -567,29 +569,53 @@ export function BlockXRayView() {
             ))}
           </div>
 
-          {blockData && (
-            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-              <span className="pill ok mono">TOP1 {JSON.stringify(tokRepr(blockData.top1_token))} {(blockData.base_top5[0]?.prob * 100).toFixed(1)}%</span>
-              <span className={`pill ${blockData.base_refusal >= 0.25 ? 'danger' : 'accent'} mono`}>
-                REF {(blockData.base_refusal * 100).toFixed(1)}%
-              </span>
-              <span className="pill accent mono">
-                NEURONS {blockData.neuron_summary.active_count}/{blockData.neuron_summary.total_neurons} ({blockData.neuron_summary.sparsity_pct}% zero)
-              </span>
-              <span className="pill mono" title="Exact MLP neuron additive decomposition error vs true MLP logit delta">
-                MLP±{blockData.neuron_summary.mlp_logit_recon_error.toFixed(3)}
-              </span>
-              <span className="pill mono" title="Exact attention OV head decomposition error vs true attn_out logit delta">
-                OV±{blockData.attn_logit_recon_error.toFixed(3)}
-              </span>
-              {totalPatches > 0 && <span className="pill purple mono">PATCHES {totalPatches}</span>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <div className="segmented-tabs" style={{ padding: 2 }} title="Switch between plain-English visual mode and raw engineering telemetry">
+              <button
+                className={`tab-btn ${xrayMode === 'simple' ? 'active' : ''}`}
+                data-testid="xray-mode-simple"
+                onClick={() => { setXrayMode('simple'); setSubTab('visual') }}
+                style={{ fontSize: 10, padding: '2px 8px' }}
+              >
+                Simple
+              </button>
+              <button
+                className={`tab-btn ${xrayMode === 'pro' ? 'active' : ''}`}
+                data-testid="xray-mode-pro"
+                onClick={() => { setXrayMode('pro'); if (subTab === 'visual') setSubTab('cpu') }}
+                style={{ fontSize: 10, padding: '2px 8px' }}
+              >
+                Pro Tables
+              </button>
             </div>
-          )}
+            {blockData && (
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <span className="pill ok mono">TOP1 {JSON.stringify(tokRepr(blockData.top1_token))} {(blockData.base_top5[0]?.prob * 100).toFixed(1)}%</span>
+                <span className={`pill ${blockData.base_refusal >= 0.25 ? 'danger' : 'accent'} mono`}>
+                  REF {(blockData.base_refusal * 100).toFixed(1)}%
+                </span>
+                {xrayMode === 'pro' && (
+                  <>
+                    <span className="pill accent mono">
+                      NEURONS {blockData.neuron_summary.active_count}/{blockData.neuron_summary.total_neurons} ({blockData.neuron_summary.sparsity_pct}% zero)
+                    </span>
+                    <span className="pill mono" title="Exact MLP neuron additive decomposition error vs true MLP logit delta">
+                      MLP±{blockData.neuron_summary.mlp_logit_recon_error.toFixed(3)}
+                    </span>
+                    <span className="pill mono" title="Exact attention OV head decomposition error vs true attn_out logit delta">
+                      OV±{blockData.attn_logit_recon_error.toFixed(3)}
+                    </span>
+                  </>
+                )}
+                {totalPatches > 0 && <span className="pill purple mono">PATCHES {totalPatches}</span>}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
       {/* Live BASE vs PATCHED diff banner */}
-      {blockData?.patch_diff && (
+      {subTab !== 'visual' && blockData?.patch_diff && (
         <div className={`xray-patch-banner ${blockData.patch_diff.top1_flipped ? 'is-flipped' : ''}`} data-testid="xray-patch-diff">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ fontWeight: 800, color: blockData.patch_diff.top1_flipped ? '#00ff9c' : '#ffb020' }}>
@@ -620,87 +646,152 @@ export function BlockXRayView() {
       {error && <div className="pill danger" style={{ padding: '6px 10px' }}>{error}</div>}
       {notice && <div className="pill ok" style={{ padding: '6px 10px' }}>{notice}</div>}
 
-      {/* x64dbg DOCK SUB-TABS */}
-      <div className="xray-subnav">
-        <button className={`xray-tab ${subTab === 'cpu' ? 'active' : ''}`} data-testid="xray-tab-cpu" onClick={() => setSubTab('cpu')}>
-          <Cpu size={12} /> CPU + Neurons ({blockData?.neuron_summary.total_neurons ?? '—'})
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'heads' ? 'active' : ''}`}
-          data-testid="xray-tab-heads"
-          onClick={() => setSubTab('heads')}
-        >
-          <Eye size={12} /> Attention OV ({blockData?.heads.length ?? '—'})
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'hex' ? 'active' : ''}`}
-          data-testid="xray-tab-hex"
-          onClick={() => {
-            setSubTab('hex')
-            if (!hexData) void executeHex()
-          }}
-        >
-          <Binary size={12} /> Hex / Float Dump
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'taint' ? 'active' : ''}`}
-          data-testid="xray-tab-taint"
-          onClick={() => {
-            setSubTab('taint')
-            if (!taintData) void executeTaint()
-          }}
-        >
-          <Radar size={12} /> Backward Taint
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'memmap' ? 'active' : ''}`}
-          data-testid="xray-tab-memmap"
-          onClick={() => {
-            setSubTab('memmap')
-            if (!memData) void executeMemMap()
-          }}
-        >
-          <Database size={12} /> Memory Map
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'rexsig' ? 'active' : ''}`}
-          data-testid="xray-tab-rexsig"
-          onClick={() => setSubTab('rexsig')}
-        >
-          <FileSearch size={12} /> FLIRT (.rexsig)
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'bindiff' ? 'active' : ''}`}
-          data-testid="xray-tab-bindiff"
-          onClick={() => setSubTab('bindiff')}
-        >
-          <GitCompare size={12} /> BinDiff
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'fwdtaint' ? 'active' : ''}`}
-          data-testid="xray-tab-fwdtaint"
-          onClick={() => setSubTab('fwdtaint')}
-        >
-          <ShieldAlert size={12} /> Fwd Taint
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'decompiler' ? 'active' : ''}`}
-          data-testid="xray-tab-decompiler"
-          onClick={() => setSubTab('decompiler')}
-        >
-          <Code2 size={12} /> Decompiler
-        </button>
-        <button
-          className={`xray-tab ${subTab === 'symbols' ? 'active' : ''}`}
-          data-testid="xray-tab-symbols"
-          onClick={() => {
-            setSubTab('symbols')
-            void refreshSymbols()
-          }}
-        >
-          <Tag size={12} /> Symbols ({symbols.length}) &amp; Patches ({totalPatches})
-        </button>
+      {/* Clean 3-Group Navigation Bar (Visual Default · Deep Inspector · Security & RE) */}
+      <div className="xray-subnav xray-subnav--grouped">
+        <div className="xray-nav-group">
+          <span className="xray-nav-label">VISUAL</span>
+          <button className={`xray-tab xray-tab--hero ${subTab === 'visual' ? 'active' : ''}`} data-testid="xray-tab-visual" onClick={() => setSubTab('visual')}>
+            <Zap size={12} /> Neuron View
+          </button>
+        </div>
+
+        <div className="xray-nav-divider" />
+
+        <div className="xray-nav-group">
+          <span className="xray-nav-label">INSPECT</span>
+          <button className={`xray-tab ${subTab === 'cpu' ? 'active' : ''}`} data-testid="xray-tab-cpu" onClick={() => setSubTab('cpu')}>
+            <Cpu size={12} /> CPU Tables
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'heads' ? 'active' : ''}`}
+            data-testid="xray-tab-heads"
+            onClick={() => setSubTab('heads')}
+          >
+            <Eye size={12} /> Heads ({blockData?.heads.length ?? '—'})
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'hex' ? 'active' : ''}`}
+            data-testid="xray-tab-hex"
+            onClick={() => {
+              setSubTab('hex')
+              if (!hexData) void executeHex()
+            }}
+          >
+            <Binary size={12} /> Hex
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'memmap' ? 'active' : ''}`}
+            data-testid="xray-tab-memmap"
+            onClick={() => {
+              setSubTab('memmap')
+              if (!memData) void executeMemMap()
+            }}
+          >
+            <Database size={12} /> Mem Map
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'symbols' ? 'active' : ''}`}
+            data-testid="xray-tab-symbols"
+            onClick={() => {
+              setSubTab('symbols')
+              void refreshSymbols()
+            }}
+          >
+            <Tag size={12} /> Symbols ({symbols.length})
+          </button>
+        </div>
+
+        <div className="xray-nav-divider" />
+
+        <div className="xray-nav-group">
+          <span className="xray-nav-label">SECURITY &amp; RE</span>
+          <button
+            className={`xray-tab ${subTab === 'rexsig' ? 'active' : ''}`}
+            data-testid="xray-tab-rexsig"
+            onClick={() => setSubTab('rexsig')}
+          >
+            <FileSearch size={12} /> .rexsig
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'bindiff' ? 'active' : ''}`}
+            data-testid="xray-tab-bindiff"
+            onClick={() => setSubTab('bindiff')}
+          >
+            <GitCompare size={12} /> BinDiff
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'fwdtaint' ? 'active' : ''}`}
+            data-testid="xray-tab-fwdtaint"
+            onClick={() => setSubTab('fwdtaint')}
+          >
+            <ShieldAlert size={12} /> Fwd Taint
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'taint' ? 'active' : ''}`}
+            data-testid="xray-tab-taint"
+            onClick={() => {
+              setSubTab('taint')
+              if (!taintData) void executeTaint()
+            }}
+          >
+            <Radar size={12} /> Bwd Taint
+          </button>
+          <button
+            className={`xray-tab ${subTab === 'decompiler' ? 'active' : ''}`}
+            data-testid="xray-tab-decompiler"
+            onClick={() => setSubTab('decompiler')}
+          >
+            <Code2 size={12} /> Decompiler
+          </button>
+        </div>
       </div>
+
+      {subTab === 'visual' && blockData && (
+        <NeuronCanvasView
+          data={blockData}
+          layer={layer}
+          numLayers={numLayers}
+          busy={blockBusy}
+          neuronPatches={neuronPatches}
+          headPatches={headPatches}
+          onSelectLayer={(l) => {
+            setLayer(l)
+            setNeuronOffset(0)
+            setHexNode(`blocks.${l}.mlp`)
+            void executeBlock({ layer: l, nOffset: 0 })
+          }}
+          onSelectPosition={(p) => {
+            setPosition(p)
+            void executeBlock({ position: p })
+          }}
+          onPatchNeuron={patchNeuron}
+          onPatchHead={patchHead}
+          onClearPatches={clearAllPatches}
+          onTraceTarget={(t, l, id) => traceFromTarget(t, l, id)}
+          onOpenRawTable={(tab, nf) => {
+            if (nf !== undefined) {
+              setNeuronFilter(nf)
+              setNeuronOffset(0)
+            }
+            setXrayMode('pro')
+            setSubTab(tab)
+            if (nf !== undefined) void executeBlock({ nFilter: nf, nOffset: 0 })
+          }}
+          onFilterChange={(nf) => {
+            setNeuronFilter(nf)
+            setNeuronOffset(0)
+            setSubTab('cpu')
+            void executeBlock({ nFilter: nf, nOffset: 0 })
+          }}
+        />
+      )}
+      {subTab === 'visual' && !blockData && (
+        <div className="xray-panel" style={{ padding: 28, textAlign: 'center' }}>
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            {blockBusy ? 'Loading live neurons and attention heads for this block…' : 'Press “DECOMPILE BLOCK” above to draw the live neuron view.'}
+          </div>
+        </div>
+      )}
 
       {subTab === 'rexsig' && (
         <RexSigPanel

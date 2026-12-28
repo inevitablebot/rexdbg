@@ -98,9 +98,17 @@ export function CompareView() {
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: 12, gap: 10, overflowY: 'auto' }} data-testid="compare-view">
       <div className="cockpit-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <GitCompare size={16} color="#38bdf8" />
-          <strong>Model &amp; Trace Comparison</strong>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <GitCompare size={16} color="#38bdf8" />
+            <strong>Model &amp; Trace Comparison</strong>
+          </div>
+          <span className="muted" style={{ fontSize: 10.5 }}>
+            {subTab === 'weights' && 'See which parts of the brain changed between two checkpoints — summary first, raw numbers on click.'}
+            {subTab === 'execution' && 'Compare two runs step-by-step to spot the exact layer where their internal signals split.'}
+            {subTab === 'behaviour' && 'Check whether the two runs gave different answers on the same prompt.'}
+            {subTab === 'parity' && 'Verify that a permanently exported model behaves like your live steering setup.'}
+          </span>
         </div>
         <div className="segmented-tabs">
           <button className={`tab-btn ${subTab === 'weights' ? 'active' : ''}`} onClick={() => setSubTab('weights')}>
@@ -140,67 +148,119 @@ export function CompareView() {
             </button>
           </div>
 
-          {weightResult && (
-            <>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span className="pill accent">Changed: {weightResult.changed_count} / {weightResult.comparable_count}</span>
-                <span className="pill">Total L2: {weightResult.total_l2_distance.toFixed(4)}</span>
-                <span className="pill">Relative L2: {weightResult.total_relative_l2.toFixed(4)}</span>
-                {weightResult.added.length > 0 && <span className="pill warn">Added: {weightResult.added.length}</span>}
-                {weightResult.removed.length > 0 && <span className="pill danger">Removed: {weightResult.removed.length}</span>}
-                {weightResult.shape_changed.length > 0 && <span className="pill danger">Shape changed: {weightResult.shape_changed.length}</span>}
-                {weightResult.dtype_changed.length > 0 && <span className="pill warn">Dtype changed: {weightResult.dtype_changed.length}</span>}
-              </div>
+          {weightResult && (() => {
+            const frac = weightResult.comparable_count > 0 ? weightResult.changed_count / weightResult.comparable_count : 0
+            const verdict =
+              weightResult.changed_count === 0
+                ? { tone: 'ok', title: 'Identical weights', body: 'No tensors changed between these two checkpoints.' }
+                : frac <= 0.15
+                  ? { tone: 'accent', title: 'Small / Surgical Edit Detected', body: `Only ${weightResult.changed_count} of ${weightResult.comparable_count} tensors changed — typical of a LoRA adapter, steering bake, or single-layer patch.` }
+                  : frac <= 0.65
+                    ? { tone: 'warn', title: 'Targeted Multi-Layer Change', body: `${weightResult.changed_count} of ${weightResult.comparable_count} tensors changed across multiple blocks.` }
+                    : { tone: 'danger', title: 'Broad / Full-Model Shift', body: `${weightResult.changed_count} of ${weightResult.comparable_count} tensors differ — typical of full fine-tuning, merging, or re-training.` }
+            const maxGrp = Math.max(1e-6, ...weightResult.groups.map((g) => g.relative_l2))
+            return (
+              <>
+                <div className={`simple-verdict simple-verdict--${verdict.tone}`}>
+                  <div>
+                    <div className="simple-verdict-title">{verdict.title}</div>
+                    <div className="simple-verdict-body">{verdict.body}</div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="pill accent">Changed: {weightResult.changed_count} / {weightResult.comparable_count}</span>
+                    <span className="pill">Rel L2: {weightResult.total_relative_l2.toFixed(4)}</span>
+                    {weightResult.added.length > 0 && <span className="pill warn">Added: {weightResult.added.length}</span>}
+                    {weightResult.removed.length > 0 && <span className="pill danger">Removed: {weightResult.removed.length}</span>}
+                    {weightResult.shape_changed.length > 0 && <span className="pill danger">Shape changed: {weightResult.shape_changed.length}</span>}
+                    {weightResult.dtype_changed.length > 0 && <span className="pill warn">Dtype changed: {weightResult.dtype_changed.length}</span>}
+                  </div>
+                </div>
 
-              <div className="section-title">Component Groups</div>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Group</th>
-                    <th>Changed</th>
-                    <th>L2 Distance</th>
-                    <th>Relative L2</th>
-                    <th>Max |Δ|</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {weightResult.groups.map((g) => (
-                    <tr key={g.group}>
-                      <td className="mono">{g.group}</td>
-                      <td className="mono">{g.changed_count}/{g.tensor_count}</td>
-                      <td className="mono">{g.l2_distance.toFixed(5)}</td>
-                      <td className="mono">{g.relative_l2.toFixed(5)} {g.zero_norm_parent ? '(zero-norm)' : ''}</td>
-                      <td className="mono">{g.max_abs_diff.toFixed(5)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                {/* Visual Changed-Layers Strip */}
+                <div className="cockpit-card" style={{ padding: '10px 12px' }}>
+                  <div className="simple-strip-hdr">
+                    <span>Where did the weights change?</span>
+                    <span className="muted" style={{ fontSize: 10 }}>Green = same · Amber = mild edit · Red = heavy edit</span>
+                  </div>
+                  <div className="simple-heat-strip">
+                    {weightResult.groups.map((g) => {
+                      const pct = g.changed_count === 0 ? 0 : Math.min(1, g.relative_l2 / maxGrp)
+                      const bg = g.changed_count === 0
+                        ? 'rgba(16, 185, 129, 0.25)'
+                        : pct > 0.55
+                          ? 'rgba(244, 63, 94, 0.55)'
+                          : 'rgba(245, 158, 11, 0.45)'
+                      const bd = g.changed_count === 0 ? '#10b981' : pct > 0.55 ? '#f43f5e' : '#f59e0b'
+                      return (
+                        <div
+                          key={g.group}
+                          className="simple-heat-cell"
+                          style={{ background: bg, borderColor: bd }}
+                          title={`${g.group}: ${g.changed_count}/${g.tensor_count} changed · Rel L2=${g.relative_l2.toFixed(5)}`}
+                        >
+                          <span className="mono">{g.group.replace('blocks.', 'B')}</span>
+                          <small>{g.changed_count === 0 ? 'same' : `${g.changed_count} chg`}</small>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
 
-              <div className="section-title">Per-Tensor Diffs</div>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Tensor</th>
-                    <th>Shape</th>
-                    <th>L2</th>
-                    <th>Rel L2</th>
-                    <th>Max |Δ|</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {weightResult.tensors.map((t) => (
-                    <tr key={t.name}>
-                      <td className="mono">{t.name}</td>
-                      <td className="mono">[{t.shape.join('×')}]</td>
-                      <td className="mono">{t.l2_distance.toFixed(5)}</td>
-                      <td className="mono">{t.relative_l2.toFixed(5)} {t.zero_norm_parent ? '(zero-norm)' : ''}</td>
-                      <td className="mono">{t.max_abs_diff.toFixed(5)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
+                <details className="simple-details">
+                  <summary>Show raw component &amp; tensor tables ({weightResult.groups.length} groups · {weightResult.tensors.length} tensors)</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                    <div className="section-title">Component Groups</div>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Group</th>
+                          <th>Changed</th>
+                          <th>L2 Distance</th>
+                          <th>Relative L2</th>
+                          <th>Max |Δ|</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {weightResult.groups.map((g) => (
+                          <tr key={g.group}>
+                            <td className="mono">{g.group}</td>
+                            <td className="mono">{g.changed_count}/{g.tensor_count}</td>
+                            <td className="mono">{g.l2_distance.toFixed(5)}</td>
+                            <td className="mono">{g.relative_l2.toFixed(5)} {g.zero_norm_parent ? '(zero-norm)' : ''}</td>
+                            <td className="mono">{g.max_abs_diff.toFixed(5)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+
+                    <div className="section-title">Per-Tensor Diffs</div>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Tensor</th>
+                          <th>Shape</th>
+                          <th>L2</th>
+                          <th>Rel L2</th>
+                          <th>Max |Δ|</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {weightResult.tensors.map((t) => (
+                          <tr key={t.name}>
+                            <td className="mono">{t.name}</td>
+                            <td className="mono">[{t.shape.join('×')}]</td>
+                            <td className="mono">{t.l2_distance.toFixed(5)}</td>
+                            <td className="mono">{t.relative_l2.toFixed(5)} {t.zero_norm_parent ? '(zero-norm)' : ''}</td>
+                            <td className="mono">{t.max_abs_diff.toFixed(5)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </>
+            )
+          })()}
         </div>
       )}
 
