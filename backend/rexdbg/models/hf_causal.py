@@ -77,6 +77,38 @@ class HFCheckpointError(ValueError):
     """Raised when a local HuggingFace directory is unsupported or unsafe."""
 
 
+def module_exec_device(mod: Any, fallback: torch.device | str = "cpu") -> torch.device:
+    """Return real (never 'meta') execution device for normal or accelerate-offloaded modules."""
+    hook = getattr(mod, "_hf_hook", None)
+    if hook is not None:
+        ed = getattr(hook, "execution_device", None)
+        if ed is not None:
+            return torch.device(f"cuda:{ed}") if isinstance(ed, int) else torch.device(ed)
+    for p in mod.parameters(recurse=True):
+        if p.device.type != "meta":
+            return p.device
+    return torch.device(fallback)
+
+
+def real_param_tensor(mod: Any, name: str = "weight") -> torch.Tensor | None:
+    """Return real (non-meta) parameter tensor for normal or accelerate-offloaded modules."""
+    t = getattr(mod, name, None)
+    if t is None:
+        return None
+    if t.device.type != "meta":
+        return t
+    hook = getattr(mod, "_hf_hook", None)
+    wm = getattr(hook, "weights_map", None) if hook is not None else None
+    if wm is not None:
+        if name in wm:
+            return wm[name]
+        suffix = f".{name}"
+        for k in wm.keys():
+            if k.endswith(suffix):
+                return wm[k]
+    return t
+
+
 def _ensure_safe_tree(directory: Path, root: Path | None = None) -> None:
     if directory.is_symlink():
         raise HFCheckpointError("checkpoint path is a symlink")
@@ -453,7 +485,45 @@ class HFCausalAdapter:
 
         param_count = int((manifest.get("hf_meta") or {}).get("param_count") or 0)
         raw_dtype = str(manifest.get("dtype") or "float32")
-        if param_count > 400_000_000 and raw_dtype in ("bfloat16", "float16"):
+        self._offloaded = False
+        use_device_map = False
+        max_memory: dict[int | str, str] | None = None
+
+        if device.type == "cuda" and torch.cuda.is_available():
+            dev_idx = device.index if device.index is not None else 0
+            major, _minor = torch.cuda.get_device_capability(dev_idx)
+            # Pre-Ampere GPUs (e.g. GTX 1650 sm_75) run FP16 natively and much faster than emulated BF16
+            if param_count > 100_000_000 and raw_dtype in ("bfloat16", "float16"):
+                load_dtype = torch.float16 if major < 8 else torch.bfloat16
+            elif major < 8 and raw_dtype == "float16":
+                load_dtype = torch.float16
+            else:
+                load_dtype = torch.float16 if (param_count > 400_000_000 and major < 8) else torch.float32
+            bytes_per_param = 2 if load_dtype in (torch.float16, torch.bfloat16) else 4
+            est_bytes = max(param_count, 1) * bytes_per_param
+            try:
+                free_bytes, _total_bytes = torch.cuda.mem_get_info(dev_idx)
+            except Exception:
+                free_bytes = 0
+            headroom = 640 * 1024 * 1024
+            if est_bytes + headroom <= free_bytes:
+                use_device_map = False
+            elif free_bytes >= 1536 * 1024 * 1024:
+                try:
+                    import accelerate  # noqa: F401
+                    gpu_mib = max(1024, int((free_bytes * 0.78) // (1024 * 1024)))
+                    max_memory = {dev_idx: f"{gpu_mib}MiB", "cpu": "12GiB"}
+                    use_device_map = True
+                    self._offloaded = True
+                except ImportError:
+                    device = torch.device("cpu")
+                    self.device = device
+                    load_dtype = torch.bfloat16 if (param_count > 400_000_000 and raw_dtype in ("bfloat16", "float16")) else torch.float32
+            else:
+                device = torch.device("cpu")
+                self.device = device
+                load_dtype = torch.bfloat16 if (param_count > 400_000_000 and raw_dtype in ("bfloat16", "float16")) else torch.float32
+        elif param_count > 400_000_000 and raw_dtype in ("bfloat16", "float16"):
             # Keep memory bounded (~2 bytes/param) and AVX/CPU numerically stable in bfloat16
             load_dtype = torch.bfloat16
         else:
@@ -465,16 +535,31 @@ class HFCausalAdapter:
             local_files_only=True,
             trust_remote_code=False,
         )
-        self.model = AutoModelForCausalLM.from_pretrained(
-            str(self.directory),
-            config=hf_cfg,
-            torch_dtype=load_dtype,
-            local_files_only=True,
-            trust_remote_code=False,
-            low_cpu_mem_usage=True,
-            use_safetensors=True,
-        ).to(device).eval()
+        load_kwargs: dict[str, Any] = {
+            "config": hf_cfg,
+            "torch_dtype": load_dtype,
+            "local_files_only": True,
+            "trust_remote_code": False,
+            "low_cpu_mem_usage": True,
+            "use_safetensors": True,
+            "use_kernels": False,
+        }
+        if use_device_map:
+            load_kwargs["device_map"] = "auto"
+            load_kwargs["max_memory"] = max_memory
+            self.model = AutoModelForCausalLM.from_pretrained(
+                str(self.directory),
+                **load_kwargs,
+            ).eval()
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                str(self.directory),
+                **load_kwargs,
+            ).to(device).eval()
         self.model.config._attn_implementation = "eager"
+
+        emb_mod = self.model.transformer.wte if self.model_type == "gpt2" else self.model.model.embed_tokens
+        self.input_device = module_exec_device(emb_mod, self.device)
 
         # Expose lightweight config proxy expected by session helpers
         cfg_d = manifest["config"]
@@ -534,7 +619,7 @@ class HFCausalAdapter:
             raise ValueError("overlength token sequence")
         self._last_prompt_mode_used = mode_used
         self._last_formatted_prompt = formatted
-        return torch.tensor([raw_ids], dtype=torch.long, device=self.device)
+        return torch.tensor([raw_ids], dtype=torch.long, device=self.input_device)
 
     def decode(self, token_id: int) -> str:
         return str(self.tokenizer.decode([int(token_id)]))
@@ -549,8 +634,16 @@ class HFCausalAdapter:
         self._in_project = True
         try:
             with torch.no_grad():
-                inp = residual.to(device=self.device, dtype=self.model_dtype)
+                norm_param = real_param_tensor(norm, "weight")
+                head_param = real_param_tensor(head, "weight")
+                norm_dev = module_exec_device(norm, self.device)
+                norm_dtype = norm_param.dtype if norm_param is not None else self.model_dtype
+                inp = residual.to(device=norm_dev, dtype=norm_dtype)
                 x = norm(inp)
+                head_dev = module_exec_device(head, norm_dev)
+                head_dtype = head_param.dtype if head_param is not None else x.dtype
+                if x.device != head_dev or x.dtype != head_dtype:
+                    x = x.to(device=head_dev, dtype=head_dtype)
                 return head(x).float()
         finally:
             self._in_project = False
@@ -775,6 +868,8 @@ class HFCausalAdapter:
 
         hooks = self._build_hooks(visit, record_captured=True, include_attentions=True)
         self.model.eval()
+        if ids.device != self.input_device:
+            ids = ids.to(self.input_device)
         try:
             with torch.no_grad():
                 outputs = self.model(ids, output_attentions=True, use_cache=False)
@@ -803,6 +898,8 @@ class HFCausalAdapter:
 
         hooks = self._build_hooks(visit_muted, record_captured=False, include_attentions=False)
         self.model.eval()
+        if ids.device != self.input_device:
+            ids = ids.to(self.input_device)
         try:
             cur_ids = ids
             past_key_values = None
@@ -860,3 +957,8 @@ class HFCausalAdapter:
     def close(self) -> None:
         self._captured.clear()
         self.model = None
+        if torch.cuda.is_available():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass

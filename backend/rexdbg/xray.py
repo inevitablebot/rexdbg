@@ -9,6 +9,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from rexdbg.models.hf_causal import real_param_tensor
 from rexdbg.runtime.session import last_position
 from rexdbg.symbols import get_symbol_map
 
@@ -97,7 +98,7 @@ def _norm_jacobian_scale(final_norm: nn.Module, final_hidden: torch.Tensor, mode
     """Approximate diagonal scale vector mapping residual delta -> post-final-norm delta."""
     h = final_hidden.detach().float().cpu()
     eps = float(getattr(final_norm, "eps", getattr(final_norm, "variance_epsilon", 1e-5)) or 1e-5)
-    w = getattr(final_norm, "weight", None)
+    w = real_param_tensor(final_norm, "weight")
     if w is not None:
         wf = w.detach().float().cpu()
         if model_type in ("gemma", "gemma2", "gemma3_text"):
@@ -459,7 +460,7 @@ def decompile_block_xray(
 
     # Unembedding matrix + linearized final-norm scale (memory-efficient)
     comps = _get_components(adapter, layer)
-    w_u = comps["lm_head"].weight.detach().float().cpu()
+    w_u = real_param_tensor(comps["lm_head"], "weight").detach().float().cpu()
     scale_vec = _norm_jacobian_scale(comps["final_norm"], base_cap["final_in"], mt)
     u_dir = (w_u[top1_id] - w_u[runner_id]) * scale_vec
     ref_raw, _rids, _cids = _behavioral_direction(adapter, w_u)
@@ -488,7 +489,7 @@ def decompile_block_xray(
     }
     if mlp_act is not None and down_mod is not None:
         d_ff = int(mlp_act.shape[0])
-        wd = down_mod.weight.detach().float().cpu()
+        wd = real_param_tensor(down_mod, "weight").detach().float().cpu()
         # Conv1D: [d_ff, d_model]; Linear: [d_model, d_ff]
         if down_is_c1d:
             unit_logit = wd @ u_dir  # [d_ff]
@@ -513,7 +514,8 @@ def decompile_block_xray(
 
         # Exact reconstruction check against actual mlp_out @ u_dir (excluding bias)
         mlp_out_v = active_cap.get("mlp_out")
-        bias_v = down_mod.bias.detach().float().cpu() if getattr(down_mod, "bias", None) is not None else torch.zeros_like(u_dir)
+        b_raw = real_param_tensor(down_mod, "bias")
+        bias_v = b_raw.detach().float().cpu() if b_raw is not None else torch.zeros_like(u_dir)
         true_mlp_d = float(torch.dot(mlp_out_v - bias_v, u_dir).item()) if mlp_out_v is not None else 0.0
         sum_n_d = float(logit_contribs.sum().item())
         recon_err = abs(true_mlp_d - sum_n_d)
@@ -638,7 +640,7 @@ def decompile_block_xray(
     heads_out: list[dict[str, Any]] = []
     attn_recon_err = 0.0
     if o_mod is not None and attn_z is not None:
-        wo = o_mod.weight.detach().float().cpu()
+        wo = real_param_tensor(o_mod, "weight").detach().float().cpu()
         hd = int(attn_z.shape[0]) // num_heads
         if hd > 0 and hd * num_heads == attn_z.shape[0]:
             writes = []
@@ -650,7 +652,8 @@ def decompile_block_xray(
                 writes.append(wh @ zh)
             writes_t = torch.stack(writes, dim=0)  # [H, d_model]
             sum_attn_d = float(torch.dot(writes_t.sum(dim=0), u_dir).item())
-            a_bias = o_mod.bias.detach().float().cpu() if getattr(o_mod, "bias", None) is not None else torch.zeros_like(u_dir)
+            ab_raw = real_param_tensor(o_mod, "bias")
+            a_bias = ab_raw.detach().float().cpu() if ab_raw is not None else torch.zeros_like(u_dir)
             true_attn_d = float(torch.dot(active_cap.get("attn_out", a_bias) - a_bias, u_dir).item())
             attn_recon_err = abs(true_attn_d - sum_attn_d)
 
@@ -1115,17 +1118,34 @@ def build_model_memory_map(adapter: Any, model_id: str) -> dict[str, Any]:
     total_bytes = 0
     total_params = 0
 
+    def _lookup_named_real_param(root_mod: nn.Module, dotted: str, fallback: torch.Tensor) -> torch.Tensor:
+        if fallback.device.type != "meta":
+            return fallback
+        parts = dotted.split(".")
+        cur: Any = root_mod
+        for seg in parts[:-1]:
+            cur = getattr(cur, seg, None)
+            if cur is None:
+                return fallback
+        resolved = real_param_tensor(cur, parts[-1])
+        return resolved if resolved is not None else fallback
+
     with torch.no_grad():
         for name, param in adapter.model.named_parameters():
-            el = int(param.numel())
-            esize = int(param.element_size())
+            real_p = _lookup_named_real_param(adapter.model, name, param)
+            el = int(real_p.numel())
+            esize = int(real_p.element_size())
             bsize = el * esize
-            pf = param.detach().float()
-            # Keep memory map fast on giant embedding/MLP tensors by sampling if > 1M elements
-            sample = pf.view(-1)[:: max(1, el // 65536)] if el > 131072 else pf.view(-1)
-            fin = sample[torch.isfinite(sample)]
-            l2_est = float(fin.norm().item() * math.sqrt(el / max(fin.numel(), 1))) if fin.numel() else 0.0
-            zero_pct = round(100.0 * float((sample.abs() <= 1e-6).sum().item()) / max(sample.numel(), 1), 2)
+            if real_p.device.type == "meta":
+                l2_est = 0.0
+                zero_pct = 0.0
+            else:
+                pf = real_p.detach().float()
+                # Keep memory map fast on giant embedding/MLP tensors by sampling if > 1M elements
+                sample = pf.view(-1)[:: max(1, el // 65536)] if el > 131072 else pf.view(-1)
+                fin = sample[torch.isfinite(sample)]
+                l2_est = float(fin.norm().item() * math.sqrt(el / max(fin.numel(), 1))) if fin.numel() else 0.0
+                zero_pct = round(100.0 * float((sample.abs() <= 1e-6).sum().item()) / max(sample.numel(), 1), 2)
             # Determine owning block
             block = "global"
             if name.startswith("blocks."):

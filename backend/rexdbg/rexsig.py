@@ -10,6 +10,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from rexdbg.models.hf_causal import real_param_tensor
 from rexdbg.symbols import upsert_symbol
 from rexdbg.xray import _get_components, _resolve_dims
 
@@ -198,7 +199,7 @@ def scan_model_rexsig(
         copy_hits = 0
 
         if down_m is not None and hasattr(down_m, "weight"):
-            w = down_m.weight.detach()
+            w = real_param_tensor(down_m, "weight").detach()
             lm_norm = float(w.float().norm().item())
             svals = _svd_topk_approx(w, k=32)
             spike, _lp, _se = _mp_upper_edge(svals, w.shape[0], w.shape[1])
@@ -273,13 +274,13 @@ def scan_model_rexsig(
         # Approximate OV copying trace score per head when Wo and Wv/c_attn are accessible
         attn_m = c["attn"]
         if o_m is not None and hasattr(o_m, "weight"):
-            wo = o_m.weight.detach().float()
+            wo = real_param_tensor(o_m, "weight").detach().float()
             wo_is_c1d = bool(c["o_is_conv1d"])
             wv = None
             if hasattr(attn_m, "v_proj") and hasattr(attn_m.v_proj, "weight"):
-                wv = attn_m.v_proj.weight.detach().float()
+                wv = real_param_tensor(attn_m.v_proj, "weight").detach().float()
             elif hasattr(attn_m, "c_attn") and hasattr(attn_m.c_attn, "weight"):
-                ca = attn_m.c_attn.weight.detach().float()
+                ca = real_param_tensor(attn_m.c_attn, "weight").detach().float()
                 d_m = wo.shape[0]
                 if ca.shape[1] == 3 * d_m:
                     wv = ca[:, 2 * d_m :].T  # [d_m, d_m]
@@ -360,7 +361,7 @@ def scan_model_rexsig(
         # Build synthetic repeated sequence [a, b, c, d, a, b, c, d] using safe mid-vocab tokens
         lo = min(10, max(2, vocab_n - half - 2))
         seq = [(lo + i) % max(vocab_n, 4) for i in range(half)]
-        rep_ids = torch.tensor([seq + seq], dtype=torch.long, device=getattr(adapter, "device", "cpu"))
+        rep_ids = torch.tensor([seq + seq], dtype=torch.long, device=getattr(adapter, "input_device", getattr(adapter, "device", "cpu")))
 
         attn_maps: dict[int, torch.Tensor] = {}
 

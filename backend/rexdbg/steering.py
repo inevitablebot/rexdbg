@@ -97,6 +97,9 @@ def capture_layer_last_token(adapter: Any, ids: torch.Tensor, layer: int) -> tor
     handle = block_mod.register_forward_hook(_hook)
     try:
         adapter.model.eval()
+        in_dev = getattr(adapter, "input_device", getattr(adapter, "device", ids.device))
+        if ids.device != in_dev:
+            ids = ids.to(in_dev)
         with torch.no_grad():
             try:
                 if getattr(adapter, "model_type", None) in _ALL_HF_TYPES:

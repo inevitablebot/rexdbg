@@ -73,7 +73,7 @@ def _workspace_device(workspace: Path | None) -> str:
     if workspace is None:
         return "cpu"
     try:
-        return resolve_device(load_config(workspace).get("device", "cpu"))
+        return resolve_device(load_config(workspace).get("device", "auto"))
     except Exception:
         return "cpu"
 
@@ -98,6 +98,8 @@ def _open_cached_adapter(
                 pass
             _HF_WORKER_CACHE.update({"key": None, "adapter": None, "manifest": None})
             gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
         adapter, manifest = open_checkpoint(model_dir, device=device)
         _HF_WORKER_CACHE.update({"key": cache_key, "adapter": adapter, "manifest": manifest})
         return adapter, manifest, True
@@ -254,7 +256,7 @@ def _execute_run_job(
             elif op == "archive_substitute":
                 block = int(branch["block"])
                 target_node = f"blocks.{block}.out"
-                ref_adapter, _ = open_checkpoint(Path(branch["reference_dir"]))
+                ref_adapter, _ = open_checkpoint(Path(branch["reference_dir"]), device=device)
                 captured_vec: dict[str, torch.Tensor] = {}
 
                 def ref_visit(node_id: str, tensor: torch.Tensor) -> torch.Tensor:
@@ -416,8 +418,9 @@ def _execute_branch_job(job: dict[str, Any], event_queue: Any, workspace: Path) 
                 "total_delta_norm": 0.0,
             }
             if preview_prompt:
-                p_ad, _ = open_checkpoint(parent_dir)
-                r_ad, _ = open_checkpoint(reference_dir)
+                dev = _workspace_device(workspace)
+                p_ad, _ = open_checkpoint(parent_dir, device=dev)
+                r_ad, _ = open_checkpoint(reference_dir, device=dev)
                 try:
                     ids = p_ad.encode(preview_prompt, strict=True)
                     pos = last_position(ids)
@@ -537,8 +540,9 @@ def _execute_evaluation_job(job: dict[str, Any], event_queue: Any, workspace: Pa
         per_condition_metrics: dict[str, Any] = {}
         raw_by_cond: dict[str, list[dict[str, Any]]] = {}
 
+        dev = _workspace_device(workspace)
         for cond, model_dir in conditions.items():
-            adapter, _manifest = open_checkpoint(Path(model_dir))
+            adapter, _manifest = open_checkpoint(Path(model_dir), device=dev)
             try:
                 cond_results = evaluate_model_on_rows(
                     adapter.model, tokenizer, rows, condition=cond, batch_size=32
@@ -604,8 +608,9 @@ def _execute_sweep_job(job: dict[str, Any], event_queue: Any, workspace: Path) -
     try:
         ds_dir = find_dataset_by_digest(workspace, job["dataset_digest"])
         ds = load_dataset(ds_dir)
-        u_ad, _ = open_checkpoint(Path(job["u_model_dir"]))
-        r_ad, _ = open_checkpoint(Path(job["r_model_dir"]))
+        dev = _workspace_device(workspace)
+        u_ad, _ = open_checkpoint(Path(job["u_model_dir"]), device=dev)
+        r_ad, _ = open_checkpoint(Path(job["r_model_dir"]), device=dev)
         try:
             result = run_candidate_sweep(u_ad.model, r_ad.model, ds)
         finally:

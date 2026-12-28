@@ -16,6 +16,7 @@ import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
 
 from rexdbg.hashing import canonical_dumps
+from rexdbg.models.hf_causal import module_exec_device, real_param_tensor
 from rexdbg.runtime.session import last_position
 
 PLUGIN_ID_RE = re.compile(r"^(lens|sae|das)-[a-f0-9]{12}$")
@@ -210,10 +211,10 @@ def fit_tuned_lens(
                 params = [w_mat, bias]
 
             opt = torch.optim.AdamW(params, lr=float(lr), weight_decay=1e-2)
-            # Fit translator using frozen norm/head weights on CPU float32
-            norm_params = list(norm_mod.parameters())
-            norm_dtype = norm_params[0].dtype if norm_params else torch.float32
-            norm_dev = norm_params[0].device if norm_params else torch.device("cpu")
+            # Fit translator using frozen norm/head weights (offload-safe)
+            norm_w = real_param_tensor(norm_mod, "weight")
+            norm_dtype = norm_w.dtype if norm_w is not None else torch.float32
+            norm_dev = module_exec_device(norm_mod, "cpu")
             for _ in range(max(5, min(200, int(steps)))):
                 opt.zero_grad()
                 if use_low_rank:
@@ -587,9 +588,9 @@ def fit_das_alignment(
         norm_mod, head_mod = adapter._final_norm_and_head()
     else:
         norm_mod, head_mod = adapter.model.final_norm, adapter.model.output_head
-    norm_params = list(norm_mod.parameters())
-    norm_dtype = norm_params[0].dtype if norm_params else torch.float32
-    norm_dev = norm_params[0].device if norm_params else torch.device("cpu")
+    norm_w = real_param_tensor(norm_mod, "weight")
+    norm_dtype = norm_w.dtype if norm_w is not None else torch.float32
+    norm_dev = module_exec_device(norm_mod, "cpu")
 
     loss_curve: list[dict[str, float]] = []
     with torch.enable_grad():

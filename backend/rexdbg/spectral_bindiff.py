@@ -7,6 +7,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from rexdbg.models.hf_causal import real_param_tensor
 from rexdbg.rexsig import _detect_lora_staircase, _mp_upper_edge
 from rexdbg.runtime.session import last_position
 from rexdbg.xray import _get_components, _resolve_dims
@@ -116,7 +117,7 @@ def run_spectral_bindiff(
     n_layers = min(la, lb)
     ca_top = _get_components(adapter_a, 0)
     cb_top = _get_components(adapter_b, 0)
-    w_u = cb_top["lm_head"].weight.detach().float().cpu()
+    w_u = real_param_tensor(cb_top["lm_head"], "weight").detach().float().cpu()
     del ca_top
 
     layer_diffs: list[dict[str, Any]] = []
@@ -129,8 +130,8 @@ def run_spectral_bindiff(
         # ---- 1. MLP down_proj Delta Spectrum & Unembedding Witnesses ----
         mlp_entry: dict[str, Any] = {"classification": "N/A", "eff_rank": 0.0, "mp_spike": 0.0, "rel_frob": 0.0}
         if ca["down_proj"] is not None and cb["down_proj"] is not None:
-            wa = ca["down_proj"].weight.detach().float().cpu()
-            wb = cb["down_proj"].weight.detach().float().cpu()
+            wa = real_param_tensor(ca["down_proj"], "weight").detach().float().cpu()
+            wb = real_param_tensor(cb["down_proj"], "weight").detach().float().cpu()
             if wa.shape == wb.shape:
                 dw = wb - wa
                 frob_a = float(wa.norm().item())
@@ -168,8 +169,8 @@ def run_spectral_bindiff(
         # ---- 2. Attention O_proj Delta + Hungarian Head Matching ----
         attn_entry: dict[str, Any] = {"classification": "N/A", "mean_head_cos": 1.0, "rel_frob": 0.0}
         if ca["o_proj"] is not None and cb["o_proj"] is not None:
-            wo_a = ca["o_proj"].weight.detach().float().cpu()
-            wo_b = cb["o_proj"].weight.detach().float().cpu()
+            wo_a = real_param_tensor(ca["o_proj"], "weight").detach().float().cpu()
+            wo_b = real_param_tensor(cb["o_proj"], "weight").detach().float().cpu()
             if wo_a.shape == wo_b.shape:
                 dwo = wo_b - wo_a
                 rel_o = float(dwo.norm().item()) / max(float(wo_a.norm().item()), 1e-8)
@@ -221,8 +222,8 @@ def run_spectral_bindiff(
         down_b = cb["down_proj"]
         down_a = ca["down_proj"]
         if down_b is not None and down_a is not None and down_b.weight.shape == down_a.weight.shape:
-            wa = down_a.weight.detach().float().cpu()
-            wb = down_b.weight.detach().float().cpu()
+            wa = real_param_tensor(down_a, "weight").detach().float().cpu()
+            wb = real_param_tensor(down_b, "weight").detach().float().cpu()
             dw = wb - wa
             rk = max(1, min(16, int(deflate_rank), min(dw.shape)))
             u, s, vh = torch.linalg.svd(dw, full_matrices=False)
@@ -234,14 +235,31 @@ def run_spectral_bindiff(
             with torch.no_grad():
                 base_lg = adapter_b.forward(ids, lambda _n, t: t)[0, pos, :].float().cpu()
                 base_pr = F.softmax(base_lg, dim=-1)
-                orig_w = down_b.weight.data.clone()
-                try:
-                    deflated_w = (wb - lowrank_dw).to(device=orig_w.device, dtype=orig_w.dtype)
-                    down_b.weight.data.copy_(deflated_w)
-                    def_lg = adapter_b.forward(ids, lambda _n, t: t)[0, pos, :].float().cpu()
-                    def_pr = F.softmax(def_lg, dim=-1)
-                finally:
-                    down_b.weight.data.copy_(orig_w)
+                if down_b.weight.device.type == "meta":
+                    def _deflate_hook(_mod, _inp, out):
+                        is_tup = isinstance(out, tuple)
+                        main = out[0] if is_tup else out
+                        x_in = _inp[0] if _inp else None
+                        if x_in is None:
+                            return out
+                        lr_d = lowrank_dw.to(device=x_in.device, dtype=x_in.dtype)
+                        adj = torch.matmul(x_in, lr_d.T if not cb["down_is_conv1d"] else lr_d)
+                        mod = main - adj.to(device=main.device, dtype=main.dtype)
+                        return (mod, *out[1:]) if is_tup else mod
+                    dh = down_b.register_forward_hook(_deflate_hook)
+                    try:
+                        def_lg = adapter_b.forward(ids, lambda _n, t: t)[0, pos, :].float().cpu()
+                    finally:
+                        dh.remove()
+                else:
+                    orig_w = down_b.weight.data.clone()
+                    try:
+                        deflated_w = (wb - lowrank_dw).to(device=orig_w.device, dtype=orig_w.dtype)
+                        down_b.weight.data.copy_(deflated_w)
+                        def_lg = adapter_b.forward(ids, lambda _n, t: t)[0, pos, :].float().cpu()
+                    finally:
+                        down_b.weight.data.copy_(orig_w)
+                def_pr = F.softmax(def_lg, dim=-1)
 
             def _ref(pr: torch.Tensor) -> float:
                 if hasattr(adapter_b, "score_behavioral_axes"):

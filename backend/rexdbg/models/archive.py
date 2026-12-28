@@ -536,6 +536,7 @@ class ArchiveAdapter:
         self.id_to_tok = {v: k for k, v in self.vocab.items()}
         self.tokens = [self.id_to_tok[i] for i in sorted(self.id_to_tok)]
         self.device = device
+        self.input_device = device
         self._hooks: list[torch.utils.hooks.RemovableHandle] = []
         self._captured: dict[str, torch.Tensor] = {}
 
@@ -578,7 +579,9 @@ class ArchiveAdapter:
     def project(self, residual: torch.Tensor) -> torch.Tensor:
         """Project residual to logits using final_norm + output_head."""
         with torch.no_grad():
-            x = self.model.final_norm(residual)
+            w = self.model.final_norm.weight
+            x = residual.to(device=w.device, dtype=w.dtype)
+            x = self.model.final_norm(x)
             logits = self.model.output_head(x)
         return logits
 

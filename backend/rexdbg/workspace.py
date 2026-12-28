@@ -9,7 +9,7 @@ from pathlib import Path
 from rexdbg.store import Store
 
 DEFAULT_CONFIG = """\
-device = "cpu"
+device = "auto"
 precision = "float32"
 worker_count = 1
 max_context = 48

@@ -7,6 +7,7 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from rexdbg.models.hf_causal import real_param_tensor
 from rexdbg.runtime.session import last_position, resolve_disabled_nodes
 from rexdbg.models.archive import boundary_order
 
@@ -41,7 +42,7 @@ def _score_axes(adapter: Any, probs: torch.Tensor) -> tuple[float, float]:
 def _contrast_unembed_direction(adapter: Any, final_probs: torch.Tensor, mode: str) -> tuple[torch.Tensor, str, list[int]]:
     """Build linear unembedding direction `w_dir [d]` for DLA along refusal vs compliance or top-1 vs runner-up."""
     _, head_mod = _norm_and_head(adapter)
-    w_u = head_mod.weight.detach().float().cpu()  # [vocab, d]
+    w_u = real_param_tensor(head_mod, "weight").detach().float().cpu()  # [vocab, d]
 
     if mode == "refusal" and hasattr(adapter, "_refusal_id_tensor") and adapter._refusal_id_tensor.numel() > 0:
         r_ids = adapter._refusal_id_tensor.long()

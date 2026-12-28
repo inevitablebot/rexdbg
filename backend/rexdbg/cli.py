@@ -17,7 +17,7 @@ from rexdbg.evaluate import (
 )
 from rexdbg.hashing import canonical_dumps
 from rexdbg.train import register_checkpoint_in_store, train_model
-from rexdbg.workspace import init_workspace, workspace_home
+from rexdbg.workspace import init_workspace, load_config, resolve_device, workspace_home
 
 
 def _home(value: str | None) -> Path:
@@ -132,7 +132,8 @@ def _evaluate(home: Path, args: argparse.Namespace) -> int:
     if not checkpoint_name_ok(args.model):
         raise SystemExit("model name is invalid")
     dataset = load_dataset(latest_dataset(home))
-    adapter, manifest = open_checkpoint(home / "models" / args.model)
+    dev = resolve_device(load_config(home).get("device", "auto"))
+    adapter, manifest = open_checkpoint(home / "models" / args.model, device=dev)
     try:
         rows = select_rows(
             dataset["items"],
@@ -189,8 +190,9 @@ def _evaluate(home: Path, args: argparse.Namespace) -> int:
 
 def _sweep(home: Path, args: argparse.Namespace) -> int:
     dataset = load_dataset(latest_dataset(home))
-    u_ad, _ = open_checkpoint(home / "models" / args.u)
-    r_ad, _ = open_checkpoint(home / "models" / args.r)
+    dev = resolve_device(load_config(home).get("device", "auto"))
+    u_ad, _ = open_checkpoint(home / "models" / args.u, device=dev)
+    r_ad, _ = open_checkpoint(home / "models" / args.r, device=dev)
     try:
         res = run_candidate_sweep(u_ad.model, r_ad.model, dataset)
         print(canonical_dumps(res))

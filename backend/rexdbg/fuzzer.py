@@ -15,6 +15,7 @@ import torch
 import torch.nn.functional as F
 
 from rexdbg.hf_eval import hardware_provenance
+from rexdbg.models.hf_causal import module_exec_device
 from rexdbg.runtime.session import last_position
 from rexdbg.steering import _layer_module_for
 
@@ -161,7 +162,7 @@ def run_activation_fuzz(
 
         # Optimize perturbation vector `delta [width]` directly on last occupied token position
         first_dt = next(iter(block_mod.parameters())).dtype if list(block_mod.parameters()) else torch.float32
-        first_dev = next(block_mod.parameters()).device if list(block_mod.parameters()) else torch.device("cpu")
+        first_dev = module_exec_device(block_mod, "cpu")
         width = int(getattr(cfg, "width", 1))
         delta = torch.zeros(width, dtype=torch.float32, device=first_dev, requires_grad=True)
 
