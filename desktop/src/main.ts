@@ -293,7 +293,7 @@ async function startBackend(workspaceDir: string): Promise<number> {
     if (logs.length > 8000) logs = logs.slice(-8000)
   })
 
-  const deadline = Date.now() + 30000
+  const deadline = Date.now() + 120000
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       throw new Error(`Backend exited unexpectedly (code ${proc.exitCode}):\n${logs}`)
