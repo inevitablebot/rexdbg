@@ -15,7 +15,10 @@ import {
   fetchRunEvents,
   fetchRuns,
   fetchSteeringVectors,
+  fetchXRayMemoryMap,
   registerModel,
+  runXRayBlock,
+  runXRayHexDump,
   saveBranch,
   sendControl,
 } from '../api/client'
@@ -47,7 +50,7 @@ import type {
   XRayMemoryMapResponse,
   XRayTaintResponse,
 } from '../api/types'
-import { createInitialSession, reconstructAtSeq, reduceTraceEvent } from './reducer'
+import { createInitialSession, reconstructAtSeq, reduceTraceEvent, reduceTraceEventsBatch } from './reducer'
 
 export type MainTab = 'debugger' | 'xray' | 'compare' | 'evaluate' | 'studio'
 export type XRaySubTab = 'visual' | 'cpu' | 'heads' | 'hex' | 'taint' | 'memmap' | 'symbols' | 'rexsig' | 'bindiff' | 'fwdtaint' | 'decompiler'
@@ -83,6 +86,19 @@ export interface XRayResultCache {
   decompileTopH?: number
   decompileExtraPrompts?: string
   decompileActiveLine?: number | null
+  blocksByLayer?: Record<string, XRayBlockResponse>
+  autoPrefetch?: boolean
+  prefetchStatus?: string
+  prefetchedPrompt?: string
+}
+
+let prefetchToken = 0
+export function cancelXRayPrefetch(): void {
+  prefetchToken += 1
+}
+
+export function xrayBlockCacheKey(prompt: string, layer: number, position: number | null): string {
+  return `${prompt.trim()}::${position ?? 'last'}::${layer}`
 }
 export type StudioSubTab =
   | 'investigator'
@@ -843,6 +859,7 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
     }
 
     try {
+      cancelXRayPrefetch()
       const res = await createRun({
         model_id: modelId,
         prompt,
@@ -874,23 +891,185 @@ export const useDebuggerStore = create<StoreState>((set, get) => ({
         ],
       }))
 
+      let pendingEvents: TraceEvent[] = []
+      let rafId: number | null = null
+      const flushEvents = () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId)
+          rafId = null
+        }
+        if (pendingEvents.length === 0) return
+        const batch = pendingEvents
+        pendingEvents = []
+        set((s) => {
+          if (!s.session || s.session.runId !== res.run_id) return s
+          const next = reduceTraceEventsBatch(s.session, batch)
+          return { session: next }
+        })
+      }
+
+      const scheduleBackgroundPrefetch = (finishedSession: SessionState) => {
+        const st = get()
+        const activeModel = st.models.find((m) => m.id === modelId)
+        if (!activeModel) return
+        const curCache = st.xrayCache[modelId] ?? {}
+        if (curCache.autoPrefetch === false) return
+        const myToken = ++prefetchToken
+        const totalLayers = Math.max(1, activeModel.config.layers ?? 4)
+        // Find peak refusal / most active layer from the finished run's boundary estimates
+        let peakLayer = Math.max(0, Math.min(totalLayers - 1, Math.round(totalLayers * 0.8)))
+        let peakRef = -1
+        for (const [nodeId, ns] of Object.entries(finishedSession.nodeStates)) {
+          const m = /^blocks\.(\d+)\.(out|res1)$/.exec(nodeId)
+          const rp = ns.estimate?.refuse_prob ?? -1
+          if (m && rp > peakRef) {
+            peakRef = rp
+            peakLayer = Number(m[1])
+          }
+        }
+        const priorityLayers = Array.from(
+          new Set([
+            peakLayer,
+            Math.max(0, peakLayer - 1),
+            Math.min(totalLayers - 1, peakLayer + 1),
+            totalLayers - 1,
+            0,
+          ]),
+        )
+        const promptModeNow = st.promptMode
+        const isCancelled = () => {
+          if (myToken !== prefetchToken) return true
+          const ph = get().session?.phase
+          return ph === 'queued' || ph === 'running' || ph === 'pausing' || ph === 'cancelling'
+        }
+
+        void (async () => {
+          // Small breather so completion UI paints first
+          await new Promise((r) => setTimeout(r, 180))
+          if (isCancelled()) return
+          const baseCache = get().xrayCache[modelId] ?? {}
+          const nextMap: Record<string, XRayBlockResponse> = { ...(baseCache.blocksByLayer ?? {}) }
+          let loadedCount = 0
+
+          if (!baseCache.memData) {
+            get().patchXRayCache(modelId, { prefetchStatus: 'Preloading Memory Map…' })
+            try {
+              const mm = await fetchXRayMemoryMap(modelId)
+              if (isCancelled()) return
+              get().patchXRayCache(modelId, { memData: mm })
+            } catch {
+              if (isCancelled()) return
+            }
+          }
+
+          for (const lyr of priorityLayers) {
+            if (isCancelled()) return
+            const key = xrayBlockCacheKey(prompt, lyr, null)
+            if (nextMap[key]) {
+              loadedCount += 1
+              continue
+            }
+            get().patchXRayCache(modelId, {
+              prefetchStatus: `Preloading Block ${lyr} (${loadedCount + 1}/${priorityLayers.length})…`,
+            })
+            try {
+              const bRes = await runXRayBlock({
+                model_id: modelId,
+                prompt,
+                layer: lyr,
+                position: null,
+                prompt_mode: promptModeNow,
+                neuron_patches: [],
+                head_patches: [],
+                resid_patches: [],
+                neuron_sort: 'abs_logit',
+                neuron_filter: '',
+                neuron_offset: 0,
+                neuron_limit: 64,
+                resid_sort: 'abs_delta',
+                resid_offset: 0,
+                resid_limit: 64,
+              })
+              if (isCancelled()) return
+              nextMap[key] = bRes
+              loadedCount += 1
+              const existing = get().xrayCache[modelId] ?? {}
+              const shouldSeed = lyr === peakLayer && existing.prefetchedPrompt !== prompt
+              get().patchXRayCache(modelId, {
+                blocksByLayer: { ...(existing.blocksByLayer ?? {}), [key]: bRes },
+                ...(shouldSeed
+                  ? {
+                      prompt,
+                      layer: peakLayer,
+                      position: null,
+                      blockData: bRes,
+                      prefetchedPrompt: prompt,
+                      hexNode: `blocks.${peakLayer}.mlp`,
+                    }
+                  : {}),
+                prefetchStatus: `Ready: ${loadedCount}/${priorityLayers.length} key blocks cached`,
+              })
+            } catch {
+              // Quietly yield if worker is busy or prompt is incompatible with synthetic vocab
+              if (isCancelled()) return
+              break
+            }
+            await new Promise((r) => setTimeout(r, 90))
+          }
+
+          if (!isCancelled()) {
+            try {
+              const hex = await runXRayHexDump({
+                model_id: modelId,
+                prompt,
+                node_id: `blocks.${peakLayer}.mlp`,
+                position: null,
+                offset: 0,
+                count: 64,
+                sort_mode: 'addr',
+                prompt_mode: promptModeNow,
+              })
+              if (!isCancelled()) {
+                get().patchXRayCache(modelId, {
+                  hexData: hex,
+                  hexNode: `blocks.${peakLayer}.mlp`,
+                  prefetchStatus: `Ready: ${loadedCount} blocks + MemMap + Hex`,
+                })
+              }
+            } catch {
+              // ignore silent hex prefetch failures
+            }
+          }
+        })()
+      }
+
       activeStreamStop = connectRunStream(
         res.run_id,
         () => get().session?.lastSeq ?? 0,
         {
           onConnectionChange: (connectionState) => set({ connectionState }),
           onEvent: (ev: TraceEvent) => {
-            set((s) => {
-              if (!s.session || s.session.runId !== ev.run_id) return s
-              const next = reduceTraceEvent(s.session, ev)
-              return { session: next }
-            })
-            if (ev.kind === 'complete' || ev.kind === 'cancelled' || ev.kind === 'failed') {
-              if (activeStreamStop) {
-                activeStreamStop()
-                activeStreamStop = null
+            pendingEvents.push(ev)
+            const isUrgent =
+              ev.kind === 'paused' ||
+              ev.kind === 'complete' ||
+              ev.kind === 'cancelled' ||
+              ev.kind === 'failed'
+            if (isUrgent) {
+              flushEvents()
+              if (ev.kind === 'complete' || ev.kind === 'cancelled' || ev.kind === 'failed') {
+                if (activeStreamStop) {
+                  activeStreamStop()
+                  activeStreamStop = null
+                }
+                void fetchRuns().then((runs) => set({ runs }))
+                if (ev.kind === 'complete') {
+                  const finished = get().session
+                  if (finished) scheduleBackgroundPrefetch(finished)
+                }
               }
-              void fetchRuns().then((runs) => set({ runs }))
+            } else if (rafId === null) {
+              rafId = requestAnimationFrame(flushEvents)
             }
           },
         },

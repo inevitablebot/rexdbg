@@ -511,7 +511,8 @@ class HFCausalAdapter:
             elif free_bytes >= 1536 * 1024 * 1024:
                 try:
                     import accelerate  # noqa: F401
-                    gpu_mib = max(1024, int((free_bytes * 0.78) // (1024 * 1024)))
+                    # Keep ~450-500 MiB headroom for KV cache & activations so more layers fit on 4 GB GPUs
+                    gpu_mib = max(1024, int((free_bytes * 0.86) // (1024 * 1024)))
                     max_memory = {dev_idx: f"{gpu_mib}MiB", "cpu": "12GiB"}
                     use_device_map = True
                     self._offloaded = True
@@ -579,6 +580,7 @@ class HFCausalAdapter:
         self._refusal_id_tensor, self._compliance_id_tensor = self._build_behavioral_vocab_ids()
         self._last_prompt_mode_used = "raw"
         self._last_formatted_prompt = ""
+        self._last_prefill_kv: tuple[tuple[int, ...], Any] | None = None
         self.last_generation_trace: list[dict[str, Any]] = []
 
     def _build_behavioral_vocab_ids(self) -> tuple[torch.Tensor, torch.Tensor]:
@@ -861,8 +863,9 @@ class HFCausalAdapter:
         hooks.append(lm_head.register_forward_hook(_make_simple_hook("logits")))
         return hooks
 
-    def forward(self, ids: torch.Tensor, visit: Boundary) -> torch.Tensor:
+    def forward(self, ids: torch.Tensor, visit: Boundary, *, keep_kv: bool = False) -> torch.Tensor:
         self._captured.clear()
+        self._last_prefill_kv = None
         if ids.shape[-1] > self.config.context:
             raise ValueError("overlength token sequence")
 
@@ -872,7 +875,9 @@ class HFCausalAdapter:
             ids = ids.to(self.input_device)
         try:
             with torch.no_grad():
-                outputs = self.model(ids, output_attentions=True, use_cache=False)
+                outputs = self.model(ids, output_attentions=True, use_cache=keep_kv)
+                if keep_kv and getattr(outputs, "past_key_values", None) is not None:
+                    self._last_prefill_kv = (tuple(int(x) for x in ids[0].tolist()), outputs.past_key_values)
                 return outputs.logits
         finally:
             for h in hooks:
@@ -886,6 +891,7 @@ class HFCausalAdapter:
         max_new_tokens: int,
         *,
         visit_muted: Boundary,
+        has_runtime_edits: bool = True,
         poll=None,
         on_step=None,
     ) -> tuple[list[int], str]:
@@ -896,21 +902,34 @@ class HFCausalAdapter:
         if first_token in self._eos_ids:
             return generated, str(self.tokenizer.decode(generated, skip_special_tokens=True))
 
-        hooks = self._build_hooks(visit_muted, record_captured=False, include_attentions=False)
+        # Only attach 327 per-layer Python hooks during token decoding when steering or mutes are active
+        hooks = (
+            self._build_hooks(visit_muted, record_captured=False, include_attentions=False)
+            if has_runtime_edits
+            else []
+        )
         self.model.eval()
         if ids.device != self.input_device:
             ids = ids.to(self.input_device)
         try:
             cur_ids = ids
             past_key_values = None
+            ids_key = tuple(int(x) for x in ids[0].tolist())
+            cached_kv = self._last_prefill_kv
+            self._last_prefill_kv = None
             with torch.no_grad():
-                # Prime KV cache on the prompt, then step one token at a time
                 next_tok = int(first_token)
                 if on_step is not None:
                     on_step(list(generated), str(self.tokenizer.decode(generated, skip_special_tokens=True)))
-                out = self.model(cur_ids, output_attentions=False, use_cache=True)
-                past_key_values = out.past_key_values
+                if cached_kv is not None and cached_kv[0] == ids_key:
+                    # Reuse KV cache from traced forward pass — skips full duplicate prompt prefill!
+                    past_key_values = cached_kv[1]
+                else:
+                    out = self.model(cur_ids, output_attentions=False, use_cache=True)
+                    past_key_values = out.past_key_values
                 seq_len = int(cur_ids.shape[-1])
+                ref_dev_cache: dict[str, torch.Tensor] = {}
+                comp_dev_cache: dict[str, torch.Tensor] = {}
                 while len(generated) < max_new_tokens and seq_len < self.config.context:
                     if poll is not None:
                         poll(None)
@@ -922,9 +941,27 @@ class HFCausalAdapter:
                         use_cache=True,
                     )
                     past_key_values = out.past_key_values
-                    probs = torch.softmax(out.logits[0, -1, :].detach().float().cpu(), dim=-1)
+                    lg = out.logits[0, -1, :].detach().float()
+                    probs = torch.softmax(lg, dim=-1)
                     next_tok = int(probs.argmax().item())
-                    ref_p, comp_p = self.score_behavioral_axes(probs)
+                    top_prob = float(probs[next_tok].item())
+                    dk = str(probs.device)
+                    if self._refusal_id_tensor.numel():
+                        rt = ref_dev_cache.get(dk)
+                        if rt is None:
+                            rt = self._refusal_id_tensor.to(probs.device)
+                            ref_dev_cache[dk] = rt
+                        ref_p = min(1.0, max(0.0, float(probs[rt].sum().item())))
+                    else:
+                        ref_p = 0.0
+                    if self._compliance_id_tensor.numel():
+                        ct = comp_dev_cache.get(dk)
+                        if ct is None:
+                            ct = self._compliance_id_tensor.to(probs.device)
+                            comp_dev_cache[dk] = ct
+                        comp_p = min(1.0, max(0.0, float(probs[ct].sum().item())))
+                    else:
+                        comp_p = 0.0
                     step_idx = len(generated)
                     generated.append(next_tok)
                     seq_len += 1
@@ -932,18 +969,19 @@ class HFCausalAdapter:
                     self.last_generation_trace.append(
                         {
                             "compliance_prob": comp_p,
-                            "prob": float(probs[next_tok].item()),
+                            "prob": top_prob,
                             "refuse_prob": ref_p,
                             "step": step_idx,
                             "token": self.decode(next_tok),
                             "token_id": next_tok,
                         }
                     )
-                    if on_step is not None and (len(generated) % 4 == 0 or is_eos or len(generated) >= max_new_tokens):
+                    if on_step is not None:
                         on_step(list(generated), str(self.tokenizer.decode(generated, skip_special_tokens=True)))
                     if is_eos:
                         break
         finally:
+            self._last_prefill_kv = None
             for h in hooks:
                 h.remove()
             hooks.clear()

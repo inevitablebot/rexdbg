@@ -260,6 +260,90 @@ export function reduceTraceEvent(state: SessionState, event: TraceEvent): Sessio
   }
 }
 
+export function reduceTraceEventsBatch(state: SessionState, batch: TraceEvent[]): SessionState {
+  if (batch.length === 0) return state
+  let next = state
+  // Fast single-clone path for bursts of boundary/token events
+  const eventsCopy = state.events.slice()
+  const nodeStatesCopy = { ...state.nodeStates }
+  let mutated = false
+  for (let i = 0; i < batch.length; i += 1) {
+    const event = batch[i]
+    if (!next.runId || event.run_id !== next.runId) continue
+    if (event.seq <= next.lastSeq) continue
+    if (event.seq > next.lastSeq + 1) {
+      return { ...next, events: eventsCopy, nodeStates: nodeStatesCopy, gapFromSeq: next.lastSeq }
+    }
+    if (event.kind !== 'boundary' && event.kind !== 'token') {
+      // Flush accumulated fast state before handling lifecycle/pause/terminal event via canonical reducer
+      const synced = mutated ? { ...next, events: eventsCopy, nodeStates: nodeStatesCopy } : next
+      next = reduceTraceEvent(synced, event)
+      eventsCopy.length = 0
+      eventsCopy.push(...next.events)
+      for (const k of Object.keys(nodeStatesCopy)) delete nodeStatesCopy[k]
+      Object.assign(nodeStatesCopy, next.nodeStates)
+      mutated = false
+      continue
+    }
+    mutated = true
+    if (eventsCopy.length >= MAX_IN_MEMORY_EVENTS) {
+      eventsCopy.shift()
+    }
+    eventsCopy.push(event)
+    const data = event.data
+    if (event.kind === 'boundary') {
+      const node = String(data.node ?? '')
+      if (node) {
+        const prev = nodeStatesCopy[node]
+        const edited = Boolean(data.edited)
+        const bypassed = Boolean(data.bypassed)
+        const bypassedStage =
+          data.bypassed_stage === 'block' || data.bypassed_stage === 'attn' || data.bypassed_stage === 'mlp'
+            ? data.bypassed_stage
+            : undefined
+        nodeStatesCopy[node] = {
+          node,
+          seq: event.seq,
+          status: bypassed ? 'bypassed' : edited ? 'edited' : 'executed',
+          stats: (data.stats as TensorStats | undefined) ?? prev?.stats,
+          originalStats: (data.original_stats as TensorStats | undefined) ?? prev?.originalStats,
+          snapshotId: typeof data.snapshot_id === 'string' ? data.snapshot_id : prev?.snapshotId,
+          estimate: (data.estimate as PredictionSummary | undefined) ?? prev?.estimate,
+          edited,
+          bypassed,
+          bypassedStage,
+          position: typeof data.position === 'number' ? data.position : prev?.position,
+          shape: Array.isArray(data.shape) ? (data.shape as number[]) : prev?.shape,
+        }
+        if (next.live) {
+          next = { ...next, lastSeq: event.seq, selectedNode: node, selectedSeq: event.seq, gapFromSeq: undefined }
+        } else {
+          next = { ...next, lastSeq: event.seq, gapFromSeq: undefined }
+        }
+      } else {
+        next = { ...next, lastSeq: event.seq, gapFromSeq: undefined }
+      }
+    } else if (event.kind === 'token') {
+      next = {
+        ...next,
+        lastSeq: event.seq,
+        phase: 'running',
+        gapFromSeq: undefined,
+        streamingOutput: {
+          text: typeof data.generated_text === 'string' ? data.generated_text : '',
+          generatedTokens: Number(data.generated_tokens ?? 1),
+          maxNewTokens: Number(data.max_new_tokens ?? 1),
+          promptModeUsed:
+            data.prompt_mode_used === 'chat' || data.prompt_mode_used === 'raw'
+              ? data.prompt_mode_used
+              : undefined,
+        },
+      }
+    }
+  }
+  return mutated ? { ...next, events: eventsCopy, nodeStates: nodeStatesCopy } : next
+}
+
 export function reconstructAtSeq(events: TraceEvent[], targetSeq: number): Record<string, NodeRuntimeState> {
   const map: Record<string, NodeRuntimeState> = {}
   for (const ev of events) {

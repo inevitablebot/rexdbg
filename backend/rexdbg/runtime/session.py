@@ -150,6 +150,7 @@ def _generate_tokens(
     *,
     first_dist: dict[str, Any],
     visit_muted,
+    has_runtime_edits: bool = True,
     poll=None,
     on_step=None,
 ) -> tuple[list[int], str, list[dict[str, Any]], str]:
@@ -165,14 +166,25 @@ def _generate_tokens(
     if max_new_tokens <= 1:
         return [int(first_token)], adapter.decode(first_token), [step0], "single"
     if hasattr(adapter, "generate_continuation"):
-        gen_ids, gen_text = adapter.generate_continuation(
-            ids,
-            first_token,
-            max_new_tokens,
-            visit_muted=visit_muted,
-            poll=poll,
-            on_step=on_step,
-        )
+        try:
+            gen_ids, gen_text = adapter.generate_continuation(
+                ids,
+                first_token,
+                max_new_tokens,
+                visit_muted=visit_muted,
+                has_runtime_edits=has_runtime_edits,
+                poll=poll,
+                on_step=on_step,
+            )
+        except TypeError:
+            gen_ids, gen_text = adapter.generate_continuation(
+                ids,
+                first_token,
+                max_new_tokens,
+                visit_muted=visit_muted,
+                poll=poll,
+                on_step=on_step,
+            )
         raw_trace = list(getattr(adapter, "last_generation_trace", []) or [])
         trace = [step0, *raw_trace]
         eos_ids = getattr(adapter, "_eos_ids", set())
@@ -483,8 +495,10 @@ def run_scripted(
         focused = dict(stats)
         focused["l2"] = position_l2(name, effective, position)
 
+        has_runtime_edits = bool(muted_nodes or (steer_vec is not None and abs(steer_alpha) >= 1e-9))
+        res1_bp_nodes = {bp.node for bp in (breakpoints or []) if bp.node.endswith(".res1")}
         estimate = None
-        if name.endswith(".res1") or name.endswith(".out") or name.endswith(".residual_out"):
+        if name.endswith(".out") or name.endswith(".residual_out") or (name.endswith(".res1") and name in res1_bp_nodes):
             estimate = _prediction_summary(
                 adapter,
                 effective,
@@ -609,8 +623,16 @@ def run_scripted(
         return effective
 
     emit("running", {"position": position, "token_ids": token_ids, "tokens": token_strs})
+    has_edits = bool(muted_nodes or (steer_vec is not None and abs(steer_alpha) >= 1e-9))
+    keep_kv = bool(max_new_tokens > 1 and hasattr(adapter, "generate_continuation"))
     try:
-        logits = adapter.forward(ids, visit)
+        if keep_kv:
+            try:
+                logits = adapter.forward(ids, visit, keep_kv=True)
+            except TypeError:
+                logits = adapter.forward(ids, visit)
+        else:
+            logits = adapter.forward(ids, visit)
     except RunCancelled as cancelled:
         emit("cancelled", {"reason": cancelled.reason})
         return RunResult(None, events, None, True, snapshots)
@@ -633,6 +655,7 @@ def run_scripted(
             max_new_tokens,
             first_dist=dist,
             visit_muted=_visit_muted_and_steered,
+            has_runtime_edits=has_edits,
             poll=poll,
             on_step=on_gen_step if max_new_tokens > 1 else None,
         )

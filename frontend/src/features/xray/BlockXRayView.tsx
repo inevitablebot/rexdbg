@@ -48,7 +48,7 @@ import type {
   XRaySymbolRecord,
   XRayTaintResponse,
 } from '../../api/types'
-import { useDebuggerStore, type XRaySubTab } from '../../state/session'
+import { cancelXRayPrefetch, useDebuggerStore, xrayBlockCacheKey, type XRaySubTab } from '../../state/session'
 
 function fmtBytes(b: number): string {
   if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`
@@ -209,29 +209,62 @@ export function BlockXRayView() {
       nFilter?: string
       nOffset?: number
       rSort?: typeof residSort
+      force?: boolean
     }) => {
       if (!modelId || !prompt.trim()) return
+      const effLayer = overrides?.layer ?? layer
+      const effPos = overrides?.position !== undefined ? overrides.position : position
+      const effNP = overrides?.nPatches ?? neuronPatches
+      const effHP = overrides?.hPatches ?? headPatches
+      const effRP = overrides?.rPatches ?? residPatches
+      const effSort = overrides?.nSort ?? neuronSort
+      const effFilter = overrides?.nFilter ?? neuronFilter
+      const effOffset = overrides?.nOffset ?? neuronOffset
+      const isCleanUnpatched =
+        !overrides?.force &&
+        effNP.length === 0 &&
+        effHP.length === 0 &&
+        effRP.length === 0 &&
+        effSort === 'abs_logit' &&
+        !effFilter.trim() &&
+        effOffset === 0
+      const cacheKey = xrayBlockCacheKey(prompt, effLayer, effPos)
+      const hit = isCleanUnpatched ? cached.blocksByLayer?.[cacheKey] : undefined
+      if (hit) {
+        setBlockData(hit)
+        if (selectedHead >= hit.num_heads) setSelectedHead(0)
+        setError(null)
+        return
+      }
+      cancelXRayPrefetch()
       setBlockBusy(true)
       setError(null)
       try {
         const res = await runXRayBlock({
           model_id: modelId,
           prompt,
-          layer: overrides?.layer ?? layer,
-          position: overrides?.position !== undefined ? overrides.position : position,
+          layer: effLayer,
+          position: effPos,
           prompt_mode: promptMode,
-          neuron_patches: overrides?.nPatches ?? neuronPatches,
-          head_patches: overrides?.hPatches ?? headPatches,
-          resid_patches: overrides?.rPatches ?? residPatches,
-          neuron_sort: overrides?.nSort ?? neuronSort,
-          neuron_filter: overrides?.nFilter ?? neuronFilter,
-          neuron_offset: overrides?.nOffset ?? neuronOffset,
+          neuron_patches: effNP,
+          head_patches: effHP,
+          resid_patches: effRP,
+          neuron_sort: effSort,
+          neuron_filter: effFilter,
+          neuron_offset: effOffset,
           neuron_limit: neuronLimit,
           resid_sort: overrides?.rSort ?? residSort,
           resid_offset: 0,
           resid_limit: 64,
         })
-        setBlockData(res)
+        if (isCleanUnpatched) {
+          patchXRayCache(modelId, {
+            blockData: res,
+            blocksByLayer: { ...(cached.blocksByLayer ?? {}), [cacheKey]: res },
+          })
+        } else {
+          setBlockData(res)
+        }
         if (selectedHead >= res.num_heads) setSelectedHead(0)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'X-Ray block decompilation failed')
@@ -240,6 +273,7 @@ export function BlockXRayView() {
       }
     },
     [
+      cached.blocksByLayer,
       headPatches,
       layer,
       modelId,
@@ -248,6 +282,7 @@ export function BlockXRayView() {
       neuronOffset,
       neuronPatches,
       neuronSort,
+      patchXRayCache,
       position,
       prompt,
       promptMode,
@@ -538,9 +573,22 @@ export function BlockXRayView() {
             className="primary"
             data-testid="btn-xray-decompile"
             disabled={blockBusy}
-            onClick={() => void executeBlock()}
+            onClick={() => void executeBlock({ force: true })}
           >
             <Play size={12} /> {blockBusy ? 'DECOMPILING...' : 'DECOMPILE BLOCK'}
+          </button>
+
+          <button
+            className="xray-micro-btn"
+            style={{ fontSize: 10, padding: '4px 8px', whiteSpace: 'nowrap' }}
+            title="Automatically preload key X-Ray blocks, Memory Map & Hex right after every prompt run"
+            onClick={() => {
+              const nextVal = cached.autoPrefetch === false
+              if (!nextVal) cancelXRayPrefetch()
+              patchXRayCache(modelId, { autoPrefetch: nextVal, prefetchStatus: nextVal ? 'Auto-prefetch ON' : 'Auto-prefetch paused' })
+            }}
+          >
+            <Zap size={10} /> {cached.autoPrefetch === false ? 'Prefetch: OFF' : (cached.prefetchStatus || 'Auto-Prefetch')}
           </button>
 
           {totalPatches > 0 && (
